@@ -40,7 +40,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private var closeButton: CloseButton?
     /// The blue outline while the field has focus, as Skydive's.
     private let ring = PassThrough()
-    private let rim = PassThrough()
+    private let ringLayer = CALayer()
     private let inset: CGFloat = 9  // room for the close button on the corner
     private let margin: CGFloat = 4  // room for the focus outline's glow, right and below
 
@@ -49,8 +49,10 @@ final class HUD: NSObject, NSTextFieldDelegate {
         if #available(macOS 26, *) {
             let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: size))
             glass.cornerRadius = radius
-            // Light and a little milky, as Skydive's: readable over any page.
-            glass.tintColor = NSColor.white.withAlphaComponent(0.5)
+            // Clear glass in its light look, as Skydive's: it takes the colours
+            // of what is behind it instead of going grey over dark windows.
+            glass.appearance = NSAppearance(named: .aqua)
+            glass.tintColor = NSColor.white.withAlphaComponent(0.3)
             content.autoresizingMask = [.width, .height]
             glass.contentView = content
             return (glass, content)
@@ -75,6 +77,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
         panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.level = .statusBar
+        // Light glass whatever the system look, as Skydive's.
+        panel.appearance = NSAppearance(named: .aqua)
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
@@ -93,27 +97,22 @@ final class HUD: NSObject, NSTextFieldDelegate {
         root.addSubview(outer)
         glassView = outer
         // A fine blue line just outside the glass with a soft glow, as Skydive's.
-        ring.frame = outer.frame.insetBy(dx: -1, dy: -1)
+        ring.frame = root.bounds
+        ring.autoresizingMask = [.width, .height]
         ring.wantsLayer = true
-        ring.layer?.cornerRadius = capsule.height / 2 + 1
-        ring.layer?.borderWidth = 1.5
-        ring.layer?.borderColor = NSColor.systemBlue.withAlphaComponent(0.7).cgColor
-        ring.layer?.shadowColor = NSColor.systemBlue.cgColor
-        ring.layer?.shadowOpacity = 0.45
-        ring.layer?.shadowRadius = 3
-        ring.layer?.shadowOffset = .zero
-        ring.alphaValue = 0
-        // A thin bright rim keeps the edge crisp over any background.
-        rim.frame = outer.frame
-        rim.wantsLayer = true
-        rim.layer?.cornerRadius = capsule.height / 2
-        rim.layer?.borderWidth = 1
-        rim.layer?.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
-        root.addSubview(rim)
+        ringLayer.borderWidth = 2
+        ringLayer.borderColor = NSColor.systemBlue.withAlphaComponent(0.8).cgColor
+        ringLayer.shadowColor = NSColor.systemBlue.cgColor
+        ringLayer.shadowOpacity = 0.5
+        ringLayer.shadowRadius = 3
+        ringLayer.shadowOffset = .zero
+        ringLayer.opacity = 0
+        ring.layer?.addSublayer(ringLayer)
+        placeRing(outer.frame, radius: capsule.height / 2)
         root.addSubview(ring)
         for (name, on) in [(NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: pill, queue: .main) { [weak self] _ in
-                NSAnimationContext.runAnimationGroup { $0.duration = 0.15; self?.ring.animator().alphaValue = on ? 1 : 0 }
+                self?.focusRing(on)
             }
         }
 
@@ -122,7 +121,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 15, weight: .regular)
+        field.font = .systemFont(ofSize: 15, weight: .medium)
         field.placeholderString = L("Control computer", "控制电脑")
         field.delegate = self
         field.target = self
@@ -177,6 +176,44 @@ final class HUD: NSObject, NSTextFieldDelegate {
 
     }
 
+    private func placeRing(_ glass: NSRect, radius: CGFloat) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        ringLayer.frame = glass.insetBy(dx: -1.5, dy: -1.5)
+        ringLayer.cornerRadius = radius + 1.5
+        CATransaction.commit()
+    }
+
+    /// The outline springs into place, a little wide first, as Skydive's.
+    private func focusRing(_ on: Bool) {
+        ringLayer.removeAllAnimations()
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = ringLayer.presentation()?.opacity ?? ringLayer.opacity
+        fade.toValue = on ? 1 : 0
+        fade.duration = on ? 0.12 : 0.2
+        ringLayer.opacity = on ? 1 : 0
+        ringLayer.add(fade, forKey: "fade")
+        guard on else { return }
+        let spring = CASpringAnimation(keyPath: "transform.scale")
+        spring.fromValue = 1.06
+        spring.toValue = 1
+        spring.mass = 1
+        spring.stiffness = 260
+        spring.damping = 11
+        spring.initialVelocity = 0
+        spring.duration = spring.settlingDuration
+        ringLayer.add(spring, forKey: "spring")
+    }
+
+    /// Just under the capsule, where the agent's cloud waits while it thinks
+    /// (top-left global coordinates).
+    private var thinkingSpot: CGPoint? {
+        guard let pill, let primary = NSScreen.screens.first else { return nil }
+        let x = pill.frame.minX + inset + 70
+        let y = pill.frame.minY + margin - 24
+        return CGPoint(x: x, y: primary.frame.maxY - y)
+    }
+
     func controlTextDidChange(_ obj: Notification) { relayout() }
 
     /// Sizes the capsule to what is typed: wider first, then more lines.
@@ -204,10 +241,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         pill.setFrame(NSRect(x: mid - width / 2 - inset, y: top - total.height, width: total.width, height: total.height), display: false)
         pill.contentView?.frame = NSRect(origin: .zero, size: total)
         glassView.frame = NSRect(x: inset, y: margin, width: width, height: height)
-        rim.frame = glassView.frame
-        rim.layer?.cornerRadius = height > 36 ? 18 : height / 2
-        ring.frame = glassView.frame.insetBy(dx: -1, dy: -1)
-        ring.layer?.cornerRadius = (height > 36 ? 18 : height / 2) + 1
+        placeRing(glassView.frame, radius: height > 36 ? 18 : height / 2)
         if #available(macOS 26, *), let glass = glassView as? NSGlassEffectView {
             glass.cornerRadius = height > 36 ? 18 : height / 2
         } else {
@@ -309,7 +343,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         // mic; the agent's pointer turns into a spinning blob meanwhile.
         stopButton?.isHidden = !on
         mic.isHidden = false
-        Overlay.shared.thinking(on)
+        Overlay.shared.thinking(on, at: thinkingSpot)
         guard busy != on else { return }
         busy = on
         relayout(force: true)
@@ -345,12 +379,14 @@ final class HUD: NSObject, NSTextFieldDelegate {
                 if !modelLine.isEmpty { earlier = Array((earlier + [modelLine]).suffix(2)) }
                 modelLine = ""
                 bubbleClosed = false
+                if !busy { Overlay.shared.thinking(false) }
             }
             modelLine += text
             lastWho = "model"
             showCaption(modelLine, color: .labelColor)
         case "you":
             // What you said isn't echoed back: captions are the model talking to you.
+            if lastWho != "you" { Overlay.shared.thinking(true, at: thinkingSpot) }
             lastWho = "you"
         case "tool":
             lastWho = "tool"
@@ -500,6 +536,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
         guard !text.isEmpty else { return }
         field.stringValue = ""
         relayout()
+        // Sent: the cloud comes out under the capsule while it thinks.
+        Overlay.shared.thinking(true, at: thinkingSpot)
         onSubmit?(text)
     }
 }

@@ -196,7 +196,7 @@ final class Overlay {
 
     /// While the agent works its pointer spins faster and breathes; it shows
     /// up where the person's pointer is if it isn't out yet.
-    func thinking(_ on: Bool) {
+    func thinking(_ on: Bool, at spot: CGPoint? = nil) {
         guard installed, Input.ownPointer else { return }
         DispatchQueue.main.async { [self] in
             busy = on
@@ -229,10 +229,10 @@ final class Overlay {
                 }
             }
             guard on, cursor == nil else { return }
-            // Out it comes, a little off the person's pointer.
+            // Out it comes where asked (under the capsule), else a little off the person's pointer.
             let m = NSEvent.mouseLocation
             guard let primary = NSScreen.screens.first else { return }
-            let at = CGPoint(x: m.x + 28, y: primary.frame.maxY - m.y + 28)
+            let at = spot ?? CGPoint(x: m.x + 28, y: primary.frame.maxY - m.y + 28)
             guard let (layer, p) = locate(at) else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
