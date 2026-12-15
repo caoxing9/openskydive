@@ -269,7 +269,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
         mark.position = CGPoint(x: 17, y: height / 2)
         content.layer?.addSublayer(mark)
         panel.contentView = outer
-        let x = pill.frame.minX + inset + capsule.width / 2 - size.width / 2
+        // Left edge on the capsule's, as the replies below it.
+        let x = pill.frame.minX + inset
         panel.setFrame(NSRect(x: x, y: pill.frame.minY + margin - 8 - height, width: size.width, height: height), display: true)
         panel.orderFrontRegardless()
     }
@@ -554,10 +555,12 @@ final class HUD: NSObject, NSTextFieldDelegate {
         captionPanel.contentView = root
         captionPanel.ignoresMouseEvents = false
 
-        // Under the capsule, a little in from its left end, kept on its screen.
+        // Under the capsule, kept on its screen.
         // The thinking orb comes first, right under the capsule; replies go below it.
         let below: CGFloat = thinkingShown ? 46 : 6
-        var origin = NSPoint(x: pill.frame.minX + inset + 24, y: pill.frame.minY + margin - below - height)
+        // Bubbles line up with the capsule's left edge; their close buttons
+        // sit in the same column as the capsule's own.
+        var origin = NSPoint(x: pill.frame.minX + inset - corner, y: pill.frame.minY + margin - below - height)
         if let f = pill.screen?.visibleFrame {
             origin.x = min(max(origin.x, f.minX + 8), f.maxX - width - 8)
         }
