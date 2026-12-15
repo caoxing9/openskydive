@@ -245,11 +245,21 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let chrome: CGFloat = 18 + (busy ? 80 : 48)
         let width = min(maxWidth, max(minWidth, textWidth + chrome))
         let fieldWidth = width - chrome
-        let lines = textWidth > fieldWidth
-            ? ceil((text as NSString).boundingRect(
-                with: NSSize(width: fieldWidth - 4, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: [.font: font]).height) + 2
-            : 20
+        var lines: CGFloat = 20
+        if textWidth > fieldWidth {
+            // Past the widest, ask the editor how it really wrapped (composing
+            // text included): an estimate disagrees at the edge and the capsule jumps.
+            if let editor = field.currentEditor() as? NSTextView, let manager = editor.layoutManager,
+                let container = editor.textContainer, abs(field.frame.width - fieldWidth) < 1
+            {
+                manager.ensureLayout(for: container)
+                lines = max(20, ceil(manager.usedRect(for: container).height))
+            } else {
+                lines = ceil((text as NSString).boundingRect(
+                    with: NSSize(width: fieldWidth - 4, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading],
+                    attributes: [.font: font]).height) + 2
+            }
+        }
         let fieldHeight = min(lines, 20 * 5)
         let height = max(36, fieldHeight + 16)
         guard force || width != capsule.width || height != capsule.height else { return }
