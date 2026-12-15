@@ -92,28 +92,37 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         item.button?.contentTintColor = nil
     }
 
-    /// The menu bar mark, from the app icon: the arrow and the orb's ring,
-    /// as a template so it follows the menu bar. The arrow fills in while a
-    /// session runs.
+    /// The menu bar mark, from the app icon: the magic circle (a ring and the
+    /// eight-pointed star) and four marks round it, as a template so it
+    /// follows the menu bar. A session running lights the point at its heart.
     static func statusIcon(live: Bool) -> NSImage {
-        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-            let pts: [(CGFloat, CGFloat)] = [(0, 0), (0, 21), (4.8, 16.4), (8.3, 24.2), (11.7, 22.7), (8.3, 15.1), (14.8, 15.1)]
-            let k: CGFloat = 0.58, ox: CGFloat = 3, oy: CGFloat = 1.5
-            let arrow = NSBezierPath()
-            for (i, p) in pts.enumerated() {
-                let q = NSPoint(x: ox + p.0 * k, y: oy + p.1 * k)
-                if i == 0 { arrow.move(to: q) } else { arrow.line(to: q) }
-            }
-            arrow.close()
-            arrow.lineJoinStyle = .round
-            arrow.lineWidth = 1.4
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
+            let c = NSPoint(x: 9, y: 9), r: CGFloat = 6.2
             NSColor.black.setStroke()
             NSColor.black.setFill()
-            if live { arrow.fill() }
-            arrow.stroke()
-            let ring = NSBezierPath(ovalIn: NSRect(x: 11.2, y: 11.2, width: 5.6, height: 5.6))
-            ring.lineWidth = 1.5
+            let ring = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+            ring.lineWidth = 1.2
             ring.stroke()
+            let star = NSBezierPath()
+            let sr = r - 1.6
+            for i in 0...8 {
+                let a = (90 - CGFloat((i * 3) % 8) * 45) * .pi / 180
+                let q = NSPoint(x: c.x + cos(a) * sr, y: c.y + sin(a) * sr)
+                if i == 0 { star.move(to: q) } else { star.line(to: q) }
+            }
+            star.lineWidth = 0.9
+            star.lineJoinStyle = .round
+            star.stroke()
+            for k in 0..<4 {
+                let a = CGFloat(k) * .pi / 2
+                let tick = NSBezierPath()
+                tick.move(to: NSPoint(x: c.x + cos(a) * (r + 1.3), y: c.y + sin(a) * (r + 1.3)))
+                tick.line(to: NSPoint(x: c.x + cos(a) * (r + 2.7), y: c.y + sin(a) * (r + 2.7)))
+                tick.lineWidth = 1.2
+                tick.lineCapStyle = .round
+                tick.stroke()
+            }
+            if live { NSBezierPath(ovalIn: NSRect(x: c.x - 1.5, y: c.y - 1.5, width: 3, height: 3)).fill() }
             return true
         }
         image.isTemplate = true
