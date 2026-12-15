@@ -11,7 +11,26 @@ final class AppController: NSObject, NSTextFieldDelegate {
     private var session: LiveSession?
     private let hud = HUD()
 
+    /// A menu bar app shows no menus, but ⌘V, ⌘C, ⌘A and ⌘Z in its text
+    /// fields only work through an Edit menu in the main menu.
+    private func installEditMenu() {
+        let main = NSMenu()
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+        NSApp.mainMenu = main
+    }
+
     func start() {
+        installEditMenu()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         setIcon(live: false)
         rebuildMenu()
@@ -151,7 +170,7 @@ final class AppController: NSObject, NSTextFieldDelegate {
         alert.messageText = "\(name) API key"
         alert.informativeText = "Kept in your login keychain. Live sessions are billed by \(name) to this key."
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.placeholderString = provider == "openai" ? "sk-…" : "AIza…"
+        field.placeholderString = provider == "openai" ? "sk-…" : "Paste your Gemini API key"
         alert.accessoryView = field
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Cancel")
