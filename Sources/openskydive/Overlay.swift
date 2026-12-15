@@ -167,88 +167,75 @@ final class Overlay {
         if duration > 0, !Thread.isMainThread { usleep(useconds_t((duration + 0.03) * 1_000_000)) }
     }
 
-    /// The agent's pointer, drawn from the app icon: a rounded arrow in the
-    /// icon's purple with a white edge, its tip at (0, 0). Round the tip sit
-    /// the icon's short rays; they only show while the agent works, lighting
-    /// up one after another (the loading animation).
+    /// The agent's pointer and its loading mark in one: a small orb, a white
+    /// core in a ring of the icon's purple running into blue and pink. The
+    /// ring turns slowly; while the agent thinks or works it spins and the
+    /// core breathes. Centred on (0, 0), where it clicks.
     static func pointer() -> CALayer {
         let root = CALayer()
         root.bounds = .zero
+        let size: CGFloat = 22, line: CGFloat = 3.5
+        let box = CGRect(x: -size / 2, y: -size / 2, width: size, height: size)
 
-        let rays = CALayer()
-        rays.name = "rays"
-        rays.opacity = 0
-        // Every direction but the arrow's own (down and to the right).
-        let angles: [CGFloat] = [90, 135, 180, 225, 270, 0, 45].map { $0 * .pi / 180 }
-        let count = Double(angles.count)
-        for (i, a) in angles.enumerated() {
-            let tick = CAShapeLayer()
-            let path = CGMutablePath()
-            path.move(to: CGPoint(x: cos(a) * 9, y: sin(a) * 9))
-            path.addLine(to: CGPoint(x: cos(a) * 15, y: sin(a) * 15))
-            tick.path = path
-            tick.strokeColor = NSColor(calibratedRed: 0.55, green: 0.36, blue: 0.98, alpha: 1).cgColor
-            tick.lineWidth = 3
-            tick.lineCap = .round
-            tick.shadowColor = NSColor.white.cgColor
-            tick.shadowOpacity = 0.9
-            tick.shadowRadius = 1.2
-            tick.shadowOffset = .zero
-            let glow = CABasicAnimation(keyPath: "opacity")
-            glow.fromValue = 1
-            glow.toValue = 0.18
-            glow.duration = 0.9
-            glow.repeatCount = .infinity
-            // A chase round the tip: each ray lights a beat after the last.
-            glow.timeOffset = 0.9 - 0.9 * Double(i) / count
-            tick.add(glow, forKey: "chase")
-            rays.addSublayer(tick)
-        }
-        root.addSublayer(rays)
+        // A soft halo of the same colours.
+        let halo = CALayer()
+        halo.frame = box
+        halo.cornerRadius = size / 2
+        halo.backgroundColor = NSColor.white.withAlphaComponent(0.4).cgColor
+        halo.shadowColor = NSColor(calibratedRed: 0.55, green: 0.38, blue: 1, alpha: 1).cgColor
+        halo.shadowOpacity = 0.55
+        halo.shadowRadius = 7
+        halo.shadowOffset = .zero
+        root.addSublayer(halo)
 
-        let arrow = CGMutablePath()
-        arrow.move(to: CGPoint(x: 0, y: 0))
-        arrow.addLine(to: CGPoint(x: 0, y: -21))
-        arrow.addLine(to: CGPoint(x: 5.5, y: -16))
-        arrow.addLine(to: CGPoint(x: 9.5, y: -24.5))
-        arrow.addLine(to: CGPoint(x: 13.5, y: -22.5))
-        arrow.addLine(to: CGPoint(x: 9.5, y: -14.5))
-        arrow.addLine(to: CGPoint(x: 16.5, y: -14.5))
-        arrow.closeSubpath()
-        let box = arrow.boundingBoxOfPath.insetBy(dx: -2, dy: -2)
+        let ring = CAGradientLayer()
+        ring.name = "ring"
+        ring.type = .conic
+        ring.frame = box
+        ring.startPoint = CGPoint(x: 0.5, y: 0.5)
+        ring.endPoint = CGPoint(x: 0.5, y: 0)
+        ring.colors = [
+            NSColor(calibratedRed: 0.49, green: 0.30, blue: 0.98, alpha: 1),
+            NSColor(calibratedRed: 0.27, green: 0.55, blue: 1.00, alpha: 1),
+            NSColor(calibratedRed: 0.93, green: 0.42, blue: 0.82, alpha: 1),
+            NSColor(calibratedRed: 0.49, green: 0.30, blue: 0.98, alpha: 1),
+        ].map(\.cgColor)
+        let band = CAShapeLayer()
+        band.frame = CGRect(origin: .zero, size: box.size)
+        band.path = CGPath(ellipseIn: band.bounds.insetBy(dx: line / 2, dy: line / 2), transform: nil)
+        band.fillColor = nil
+        band.strokeColor = NSColor.black.cgColor
+        band.lineWidth = line
+        ring.mask = band
+        ring.add(Overlay.turn(seconds: 4), forKey: "turn")
+        root.addSublayer(ring)
 
-        let edge = CAShapeLayer()
-        edge.path = arrow
-        edge.fillColor = NSColor.white.cgColor
-        edge.strokeColor = NSColor.white.cgColor
-        edge.lineWidth = 3.5
-        edge.lineJoin = .round
-        edge.shadowColor = NSColor.black.cgColor
-        edge.shadowOpacity = 0.35
-        edge.shadowRadius = 3
-        edge.shadowOffset = CGSize(width: 0, height: -1.5)
-        root.addSublayer(edge)
-
-        let fill = CAGradientLayer()
-        fill.frame = box
-        fill.colors = [
-            NSColor(calibratedRed: 0.62, green: 0.42, blue: 1.0, alpha: 1).cgColor,
-            NSColor(calibratedRed: 0.36, green: 0.20, blue: 0.80, alpha: 1).cgColor,
-        ]
-        fill.startPoint = CGPoint(x: 0.5, y: 1)
-        fill.endPoint = CGPoint(x: 0.5, y: 0)
-        let shape = CAShapeLayer()
-        shape.path = arrow.copy(using: [CGAffineTransform(translationX: -box.minX, y: -box.minY)])
-        shape.lineJoin = .round
-        shape.frame = CGRect(origin: .zero, size: box.size)
-        fill.mask = shape
-        root.addSublayer(fill)
+        let core = CALayer()
+        core.name = "core"
+        let c: CGFloat = size - line * 2 - 3
+        core.frame = CGRect(x: -c / 2, y: -c / 2, width: c, height: c)
+        core.cornerRadius = c / 2
+        core.backgroundColor = NSColor.white.cgColor
+        core.shadowColor = NSColor.black.cgColor
+        core.shadowOpacity = 0.15
+        core.shadowRadius = 1.5
+        core.shadowOffset = CGSize(width: 0, height: -0.5)
+        root.addSublayer(core)
 
         root.opacity = 0
         return root
     }
 
-    /// While the agent works the rays round its pointer light up in turn; it shows
+    static func turn(seconds: Double) -> CABasicAnimation {
+        let turn = CABasicAnimation(keyPath: "transform.rotation.z")
+        turn.fromValue = 0
+        turn.toValue = -2 * CGFloat.pi
+        turn.duration = seconds
+        turn.repeatCount = .infinity
+        return turn
+    }
+
+    /// While the agent works its orb spins fast and breathes; it shows
     /// up where the person's pointer is if it isn't out yet.
     func thinking(_ on: Bool, at spot: CGPoint? = nil) {
         guard installed, Input.ownPointer else { return }
@@ -256,20 +243,33 @@ final class Overlay {
             busy = on
             if !on { restartIdle() }
             for layer in layers {
-                let rays = layer.cursor.sublayers?.first { $0.name == "rays" }
-                CATransaction.begin()
-                CATransaction.setAnimationDuration(0.2)
-                rays?.opacity = on ? 1 : 0
-                CATransaction.commit()
+                let parts = layer.cursor.sublayers ?? []
+                parts.first { $0.name == "ring" }?.add(Overlay.turn(seconds: on ? 0.9 : 4), forKey: "turn")
+                let core = parts.first { $0.name == "core" }
+                if on {
+                    let breathe = CABasicAnimation(keyPath: "transform.scale")
+                    breathe.fromValue = 1
+                    breathe.toValue = 0.7
+                    breathe.duration = 0.7
+                    breathe.autoreverses = true
+                    breathe.repeatCount = .infinity
+                    breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                    core?.add(breathe, forKey: "breathe")
+                } else {
+                    core?.removeAnimation(forKey: "breathe")
+                }
             }
-            guard on, cursor == nil else { return }
-            // Out it comes where asked (under the capsule), else a little off the person's pointer.
+            // Thinking has its place under the capsule, wherever the orb was.
+            guard on, cursor == nil || spot != nil else { return }
             let m = NSEvent.mouseLocation
             guard let primary = NSScreen.screens.first else { return }
             let at = spot ?? CGPoint(x: m.x + 28, y: primary.frame.maxY - m.y + 28)
             guard let (layer, p) = locate(at) else { return }
+            for other in layers where other.panel !== layer.panel { other.cursor.opacity = 0 }
+            let shown = layer.cursor.opacity > 0
             CATransaction.begin()
-            CATransaction.setDisableActions(true)
+            CATransaction.setDisableActions(!shown)
+            CATransaction.setAnimationDuration(0.3)
             layer.cursor.position = p
             CATransaction.commit()
             CATransaction.begin()

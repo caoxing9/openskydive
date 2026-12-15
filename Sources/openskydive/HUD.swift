@@ -210,15 +210,25 @@ final class HUD: NSObject, NSTextFieldDelegate {
         ringLayer.add(spring, forKey: "spring")
     }
 
+    private var thinkingShown = false
+
+    /// The orb under the capsule while it thinks; replies step down for it.
+    private func think(_ on: Bool) {
+        Overlay.shared.thinking(on, at: thinkingSpot)
+        guard thinkingShown != on else { return }
+        thinkingShown = on
+        if let captionPanel, captionPanel.isVisible, !captionText.isEmpty || !earlier.isEmpty {
+            showCaption(captionText, color: captionColor)
+        }
+    }
+
     /// Just under the capsule, where the agent's cloud waits while it thinks
     /// (top-left global coordinates).
     private var thinkingSpot: CGPoint? {
         guard let pill, let primary = NSScreen.screens.first else { return nil }
         let x = pill.frame.minX + inset + capsule.width / 2
-        // Below the replies when they are up, so it doesn't sit on them.
-        var bottom = pill.frame.minY + margin
-        if let captionPanel, captionPanel.isVisible, captionPanel.alphaValue > 0 { bottom = min(bottom, captionPanel.frame.minY + 12) }
-        let y = bottom - 26
+        // Right under the capsule: the replies make way for it.
+        let y = pill.frame.minY + margin - 22
         return CGPoint(x: x, y: primary.frame.maxY - y)
     }
 
@@ -352,7 +362,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         // mic; the agent's pointer turns into a spinning blob meanwhile.
         stopButton?.isHidden = !on
         mic.isHidden = false
-        Overlay.shared.thinking(on, at: thinkingSpot)
+        think(on)
         guard busy != on else { return }
         busy = on
         relayout(force: true)
@@ -388,14 +398,14 @@ final class HUD: NSObject, NSTextFieldDelegate {
                 if !modelLine.isEmpty { earlier = Array((earlier + [modelLine]).suffix(2)) }
                 modelLine = ""
                 bubbleClosed = false
-                if !busy { Overlay.shared.thinking(false) }
+                if !busy { think(false) }
             }
             modelLine += text
             lastWho = "model"
             showCaption(modelLine, color: .labelColor)
         case "you":
             // What you said isn't echoed back: captions are the model talking to you.
-            if lastWho != "you" { Overlay.shared.thinking(true, at: thinkingSpot) }
+            if lastWho != "you" { think(true) }
             lastWho = "you"
         case "tool":
             lastWho = "tool"
@@ -490,7 +500,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
         captionPanel.ignoresMouseEvents = false
 
         // Under the capsule, a little in from its left end, kept on its screen.
-        var origin = NSPoint(x: pill.frame.minX + inset + 24, y: pill.frame.minY + margin - 6 - height)
+        // The thinking orb comes first, right under the capsule; replies go below it.
+        let below: CGFloat = thinkingShown ? 40 : 6
+        var origin = NSPoint(x: pill.frame.minX + inset + 24, y: pill.frame.minY + margin - below - height)
         if let f = pill.screen?.visibleFrame {
             origin.x = min(max(origin.x, f.minX + 8), f.maxX - width - 8)
         }
@@ -546,7 +558,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         field.stringValue = ""
         relayout()
         // Sent: the cloud comes out under the capsule while it thinks.
-        Overlay.shared.thinking(true, at: thinkingSpot)
+        think(true)
         onSubmit?(text)
     }
 }
