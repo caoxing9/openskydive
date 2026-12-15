@@ -8,10 +8,65 @@ enum Input {
     static let tag: Int64 = 0x05C7_D1BE
     private static let source = CGEventSource(stateID: .hidSystemState)
 
+    /// Where key events go: nil, the system (the front app, as a keyboard
+    /// would); an app's pid, that app alone, so what the person types
+    /// elsewhere and what we type don't mix. Set through `keys(to:)`.
+    private static var keyTarget: pid_t?
+
     private static func post(_ event: CGEvent?) {
         guard let event else { return }
         event.setIntegerValueField(.eventSourceUserData, value: tag)
-        event.post(tap: .cghidEventTap)
+        if let keyTarget, event.type == .keyDown || event.type == .keyUp || event.type == .flagsChanged {
+            event.postToPid(keyTarget)
+        } else {
+            event.post(tap: .cghidEventTap)
+        }
+    }
+
+    /// Runs `body` with key events going to `pid` alone.
+    static func keys<T>(to pid: pid_t?, _ body: () throws -> T) rethrows -> T {
+        let before = keyTarget
+        keyTarget = pid
+        defer { keyTarget = before }
+        return try body()
+    }
+
+    /// Writes `text` into the focused text field of `pid` through
+    /// Accessibility, as typing at the caret would (or in place of all of it
+    /// with `replace`), without a key event: nothing reaches the keyboard the
+    /// person is using. Read back to be sure; false when the field doesn't
+    /// take it (then keys go to the app instead). Never on password fields.
+    static func insert(_ text: String, into pid: pid_t, replace: Bool) -> Bool {
+        guard ownPointer, !text.contains("\n"),
+            let field = AX.focusedElement(AX.application(pid))
+        else { return false }
+        let info = AX.info(field)
+        guard ["AXTextField", "AXTextArea", "AXComboBox"].contains(info.role) || info.subrole == "AXSearchField",
+            info.subrole != "AXSecureTextField"
+        else { return false }
+        func value() -> String {
+            var v: CFTypeRef?
+            AXUIElementCopyAttributeValue(field, kAXValueAttribute as CFString, &v)
+            return v as? String ?? ""
+        }
+        let before = value()
+        if !replace {
+            var settable: DarwinBoolean = false
+            if AXUIElementIsAttributeSettable(field, kAXSelectedTextAttribute as CFString, &settable) == .success,
+                settable.boolValue,
+                AXUIElementSetAttributeValue(field, kAXSelectedTextAttribute as CFString, text as CFString) == .success
+            {
+                let after = value()
+                if after != before && after.contains(text) { return true }
+            }
+        }
+        let whole = replace ? text : before + text
+        var settable: DarwinBoolean = false
+        guard AXUIElementIsAttributeSettable(field, kAXValueAttribute as CFString, &settable) == .success,
+            settable.boolValue,
+            AXUIElementSetAttributeValue(field, kAXValueAttribute as CFString, whole as CFString) == .success
+        else { return false }
+        return value() == whole
     }
 
     // MARK: Mouse

@@ -44,10 +44,42 @@ final class LiveSession {
         state = .ended
         frameTimer?.cancel()
         frameTimer = nil
+        quiet?.cancel()
         audio?.stop()
         audio = nil
         provider.close()
         Overlay.shared.hold(false)
+    }
+
+    /// The mic is off until the person turns it on, and goes off again by
+    /// itself after a quiet spell, so it is never left listening.
+    var onListening: ((Bool) -> Void)?
+    var listening: Bool { audio?.listening ?? false }
+    private var quiet: DispatchWorkItem?
+
+    func setListening(_ on: Bool) {
+        DispatchQueue.main.async { [self] in
+            guard let audio, state != .ended else { return }
+            do {
+                try audio.listen(on)
+            } catch {
+                onLine?("error", L("Microphone: \(error). You can still type.", "麦克风出错：\(error)。仍可打字。"))
+            }
+            if on, audio.listening { stayAwake() } else { quiet?.cancel() }
+            warn("mic \(audio.listening ? "on" : "off")")
+            onListening?(audio.listening)
+        }
+    }
+
+    /// Puts the mic off after 20 seconds with nothing said or done.
+    private func stayAwake() {
+        quiet?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            guard let self, self.listening, self.state == .live else { return }
+            self.setListening(false)
+        }
+        quiet = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: item)
     }
 
     /// Typed instead of spoken.
@@ -71,6 +103,7 @@ final class LiveSession {
             audio?.play(pcm)
         case .heard(let text):
             onLine?("you", text)
+            DispatchQueue.main.async { if self.listening { self.stayAwake() } }
         case .said(let text):
             said += text
             onLine?("model", text)
@@ -80,6 +113,7 @@ final class LiveSession {
             if !said.isEmpty { warn("[model] \(said)") }
             said = ""
             onLine?("turn", "")
+            DispatchQueue.main.async { if self.listening { self.stayAwake() } }
         case .toolCall(let id, let name, let args):
             run(id: id, name: name, args: args)
         case .error(let message):
@@ -95,7 +129,7 @@ final class LiveSession {
     private func beginStreaming() {
         guard state == .connecting else { return }
         state = .live
-        onLine?("status", L("Live with \(provider.label). Talk, or type below. Esc stops an action; the shortcut ends the session.", "已连接 \(provider.label)。说话或在上面输入；Esc 停止操作，快捷键结束会话。"))
+        onLine?("status", L("Live with \(provider.label). Type above, or click the mic to talk. Esc stops an action; the shortcut ends the session.", "已连接 \(provider.label)。在上面输入，或点麦克风说话；Esc 停止操作，快捷键结束会话。"))
         let audio = AudioIO(inputRate: provider.inputRate, outputRate: provider.outputRate) { [weak self] chunk in
             self?.provider.sendAudio(chunk)
         }
@@ -104,7 +138,7 @@ final class LiveSession {
             try audio.start()
             self.audio = audio
         } catch {
-            onLine?("error", L("Microphone: \(error). You can still type.", "麦克风出错：\(error)。仍可打字。"))
+            onLine?("error", L("Speaker: \(error). You can still type.", "扬声器出错：\(error)。仍可打字。"))
         }
 
         let timer = DispatchSource.makeTimerSource(queue: frames)

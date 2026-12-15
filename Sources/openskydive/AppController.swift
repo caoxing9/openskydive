@@ -77,6 +77,10 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         }
         hud.onSubmit = { [weak self] text in self?.session?.send(text: text) }
         hud.onClose = { [weak self] in self?.stopSession() }
+        hud.onMic = { [weak self] in
+            guard let session = self?.session else { return }
+            session.setListening(!session.listening)
+        }
 
         // Set up (permissions, then the key): close the guide and go.
         Onboarding.shared.onDone = { [weak self] in
@@ -225,6 +229,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
                 if who != "model" && who != "turn" { warn("[\(who)] \(text)") }
                 DispatchQueue.main.async { self?.hud.add(who, text) }
             }
+            session.onListening = { [weak self] on in self?.hud.listening(on) }
             session.onState = { [weak self] state in
                 guard let self else { return }
                 self.hud.state(state, label: realtime.label)

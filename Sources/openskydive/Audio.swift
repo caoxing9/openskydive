@@ -38,29 +38,52 @@ final class AudioIO {
         }
     }
 
+    /// Starts the voice out. The mic stays off until `listen(true)`: it is
+    /// only open while the person has turned it on.
     func start() throws {
         guard !running else { return }
-        // The mic on its own engine, with Apple's voice processing (noise and
-        // echo suppression) when the device allows it. Tying it to the output
-        // fails on many setups (HDMI monitors, AirPods), so the voice gets an
-        // engine of its own and the mic rests while the model speaks.
-        echoCancelled = false
-        do {
-            try startMic(voiceProcessing: true)
-        } catch {
-            warn("voice processing unavailable (\(error.localizedDescription)); using the plain microphone")
-            try restartMic(voiceProcessing: false)
-        }
         startSpeaker()
         running = true
-        startedAt = Date()
-        watchMic()
         observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main
         ) { [weak self] _ in self?.devicesChanged() }
     }
 
     private var observer: NSObjectProtocol?
+
+    /// Whether the mic is open and streaming.
+    private(set) var listening = false
+
+    /// Opens or closes the mic. The mic gets its own engine, with Apple's
+    /// voice processing (noise and echo suppression) when the device allows
+    /// it. Tying it to the output fails on many setups (HDMI monitors,
+    /// AirPods), so the voice has an engine of its own and the mic rests
+    /// while the model speaks. Closed, its engine is let go, so macOS no
+    /// longer shows the mic as in use.
+    func listen(_ on: Bool) throws {
+        guard running, on != listening else { return }
+        if !on {
+            listening = false
+            freshEngine()
+            return
+        }
+        echoCancelled = false
+        do {
+            if let worked {
+                try startMic(voiceProcessing: worked)
+            } else {
+                try startMic(voiceProcessing: true)
+            }
+        } catch {
+            warn("voice processing unavailable (\(error.localizedDescription)); using the plain microphone")
+            try restartMic(voiceProcessing: false)
+        }
+        listening = true
+        startedAt = Date()
+        stalls = 0
+        watchMic()
+    }
+
     private var startedAt = Date.distantPast
     private var buffers = 0
     private var voiceProcessing = true
@@ -82,7 +105,7 @@ final class AudioIO {
         func check() {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
                 guard let self else { return }
-                guard self.running else {
+                guard self.running, self.listening else {
                     self.watching = false
                     return
                 }
@@ -163,7 +186,7 @@ final class AudioIO {
     /// the change left deaf is restarted by the watch; the voice's engine
     /// starts again on the next thing said.
     private func devicesChanged() {
-        guard running, Date().timeIntervalSince(startedAt) > 2 else { return }
+        guard listening, Date().timeIntervalSince(startedAt) > 2 else { return }
         warn("audio devices changed (input \(AudioIO.inputName()))")
     }
 
@@ -237,7 +260,7 @@ final class AudioIO {
     }
 
     private func convert(_ buffer: AVAudioPCMBuffer) {
-        guard let converter else { return }
+        guard listening, let converter else { return }
         if !echoCancelled {
             counter.lock()
             let speaking = queued > 0 || Date() < quietUntil
@@ -302,6 +325,7 @@ final class AudioIO {
         guard running else { return }
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
+        listening = false
         engine.inputNode.removeTap(onBus: 0)
         player.stop()
         engine.stop()

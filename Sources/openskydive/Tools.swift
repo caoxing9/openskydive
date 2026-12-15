@@ -438,18 +438,28 @@ final class Toolbox {
             into = " into \(r.label)"
             usleep(40_000)
         }
-        if bool(args["replace"]) {
-            try Input.press("cmd+a")
-            usleep(20_000)
-        }
-        if text.count > 60 {
-            Input.paste(text)
+        // Into the app in front alone, never the system's keyboard stream:
+        // first written into the field through Accessibility, else as key
+        // events posted to that app, so the person can go on typing elsewhere.
+        let pid = Input.ownPointer ? AX.frontmost?.processIdentifier : nil
+        if let pid, Input.insert(text, into: pid, replace: bool(args["replace"])) {
+            // Written.
         } else {
-            Input.type(text)
+            try Input.keys(to: pid) {
+                if bool(args["replace"]) {
+                    try Input.press("cmd+a")
+                    usleep(20_000)
+                }
+                if text.count > 60 {
+                    Input.paste(text)
+                } else {
+                    Input.type(text)
+                }
+            }
         }
         if bool(args["submit"]) {
             usleep(30_000)
-            try Input.press("return")
+            try Input.keys(to: pid) { try Input.press("return") }
         }
         let shown = Outline.clean(text, 60)
         return "typed \"\(shown)\"\(into)" + (bool(args["submit"]) ? " and pressed return" : "")

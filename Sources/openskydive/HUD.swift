@@ -20,7 +20,10 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private var captionGlass: NSView?
     private let field = NSTextField()
     private let caption = NSTextField(labelWithString: "")
-    private let mic = NSImageView()
+    private let mic = MicButton()
+    /// The mic was clicked: turn listening on or off.
+    var onMic: (() -> Void)?
+    private var micOn = false
     private let dots = Dots()
     private var captionFade: DispatchWorkItem?
     private var hideWork: DispatchWorkItem?
@@ -139,9 +142,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
         field.maximumNumberOfLines = 5
         content.addSubview(field)
 
-        mic.image = NSImage(systemSymbolName: "mic", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
-        mic.contentTintColor = .secondaryLabelColor
+        mic.onPress = { [weak self] in self?.onMic?() }
+        listening(false)
         mic.frame = NSRect(x: w - 36, y: (h - 20) / 2, width: 20, height: 20)
         content.addSubview(mic)
         dots.frame = NSRect(x: w - 46, y: (h - 12) / 2, width: 30, height: 12)
@@ -211,6 +213,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
     }
 
     private var thinkingShown = false
+    /// Ends thinking when what was heard brings nothing (see `add`).
+    private var unheard: DispatchWorkItem?
     /// Whether the model has said anything since the last turn ended.
     private var spokeThisTurn = false
     private var statusPanel: NSPanel?
@@ -414,6 +418,15 @@ final class HUD: NSObject, NSTextFieldDelegate {
         pill?.orderFrontRegardless()
     }
 
+    /// Off: a struck-through mic. On: a filled one in the accent colour.
+    func listening(_ on: Bool) {
+        micOn = on
+        mic.image = NSImage(systemSymbolName: on ? "mic.fill" : "mic.slash", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
+        mic.contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
+        mic.toolTip = on ? L("Listening — click to stop", "正在听 — 点击关闭") : L("Click to talk", "点击说话")
+    }
+
     private func working(_ on: Bool) {
         // The stop button only appears once it is doing something, beside the
         // mic. Starting work brings the orb under the capsule once; after that
@@ -432,12 +445,13 @@ final class HUD: NSObject, NSTextFieldDelegate {
             field.placeholderString = L("Connecting…", "连接中…")
         case .live:
             field.placeholderString = L("Control computer", "控制电脑")
-            mic.contentTintColor = .labelColor
+            listening(micOn)
             working(false)
         case .acting:
             working(true)
         case .ended:
             field.placeholderString = L("Session ended", "会话已结束")
+            listening(false)
             mic.contentTintColor = .tertiaryLabelColor
             working(false)
         }
@@ -471,6 +485,15 @@ final class HUD: NSObject, NSTextFieldDelegate {
             // What you said isn't echoed back: captions are the model talking to you.
             if lastWho != "you" { think(true) }
             lastWho = "you"
+            // The model keeps quiet to what wasn't for it, and then ends no
+            // turn: thinking that brings no reply and no step goes away.
+            unheard?.cancel()
+            let check = DispatchWorkItem { [weak self] in
+                guard let self, self.lastWho == "you", !self.busy else { return }
+                self.think(false)
+            }
+            unheard = check
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: check)
         case "tool":
             lastWho = "tool"
             working(true)
@@ -649,6 +672,16 @@ final class HoverView: NSView {
 
     override func mouseEntered(with event: NSEvent) { onHover?(true) }
     override func mouseExited(with event: NSEvent) { onHover?(false) }
+}
+
+/// The capsule's mic: a click turns listening on or off.
+final class MicButton: NSImageView {
+    var onPress: (() -> Void)?
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { onPress?() }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 }
 
 /// The small round close button on the capsule's corner: ends the session.

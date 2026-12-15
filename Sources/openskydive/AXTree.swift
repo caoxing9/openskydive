@@ -63,7 +63,9 @@ enum AX {
         info.subrole = string(1)
         info.title = string(2)
         info.description = string(3)
-        info.value = string(4)
+        // A password field's content is never read: not into the outline, not
+        // to the model, not into the log.
+        info.value = info.subrole == "AXSecureTextField" ? "" : string(4)
         info.placeholder = string(5)
         info.identifier = string(6)
         if let p = point(array[7]), let s = size(array[8]) {

@@ -2,6 +2,8 @@
 
 Thanks for helping. OpenSkydive is a single Swift package with no dependencies.
 
+Its source lives in [Aries](https://github.com/caoxing9/aries) (`openskydive/`), which ships it inside the Aries app, and is copied here after every change. Pull requests and issues here are welcome all the same: an accepted pull request is applied there, with you as its author, and comes back here with the next copy.
+
 ## Build and run
 
 ```sh
