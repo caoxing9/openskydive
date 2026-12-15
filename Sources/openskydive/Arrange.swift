@@ -30,7 +30,7 @@ extension Toolbox {
         // On the display the person is looking at (where the pointer is).
         let display = Toolbox.displayUnderPointer()
         let side = min(display.width, display.height)
-        let size = (Double(int(args["size"]) ?? 0) > 0 ? CGFloat(int(args["size"])!) / Screen.scale : side * 0.6)
+        let size = (Double(int(args["size"]) ?? 0) > 0 ? CGFloat(int(args["size"])!) / Screen.scale : side * 0.78)
         let center = CGPoint(x: display.midX, y: display.midY + (shape == "heart" ? -side * 0.03 : 0))
         let spots = Toolbox.layout(shape, count: items.count, center: center, size: size)
 
@@ -45,7 +45,10 @@ extension Toolbox {
                 < hypot(spots[$1].x - item.point.x, spots[$1].y - item.point.y) }!
             free.removeAll { $0 == best }
             Overlay.shared.point(item.point, click: true)
-            Input.drag(from: item.point, to: spots[best])
+            // Not the middle: video icons show a play button there that eats the press.
+            let grab = CGVector(dx: -14, dy: -14)
+            Input.drag(from: CGPoint(x: item.point.x + grab.dx, y: item.point.y + grab.dy),
+                       to: CGPoint(x: spots[best].x + grab.dx, y: spots[best].y + grab.dy))
             moved += 1
             usleep(120_000)
         }
@@ -74,7 +77,7 @@ extension Toolbox {
             guard let row = rows.first(where: { $0["name"] as? String == icon.label }),
                 let x = row["x"] as? Double, let y = row["y"] as? Double
             else { continue }
-            Input.drag(from: icon.point, to: CGPoint(x: x, y: y))
+            Input.drag(from: CGPoint(x: icon.point.x - 14, y: icon.point.y - 14), to: CGPoint(x: x - 14, y: y - 14))
             moved += 1
             usleep(120_000)
         }
@@ -85,18 +88,28 @@ extension Toolbox {
     static func layout(_ shape: String, count n: Int, center c: CGPoint, size: CGFloat) -> [CGPoint] {
         switch shape {
         case "heart":
-            // The classic heart curve, sampled evenly along its length.
-            var curve: [CGPoint] = []
-            for i in 0..<1000 {
-                let t = Double(i) / 1000 * 2 * .pi
-                let x = 16 * pow(sin(t), 3)
-                let y = -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t))
-                curve.append(CGPoint(x: x, y: y))
+            // The classic heart curve. With few icons, even spacing misses what
+            // makes it a heart, so the dip and the tip are always placed and
+            // the two sides mirror each other.
+            func at(_ t: Double) -> CGPoint {
+                CGPoint(x: 16 * pow(sin(t), 3), y: -(13 * cos(t) - 5 * cos(2 * t) - 2 * cos(3 * t) - cos(4 * t)))
             }
-            // Spans x -16…16, y about -12…17: scale the height to size.
+            let half = (0...500).map { at(Double($0) / 500 * .pi) }  // dip → right side → tip
+            var points: [CGPoint] = []
+            if n < 4 {
+                points = evenly((0..<1000).map { at(Double($0) / 1000 * 2 * .pi) }, n)
+            } else {
+                let sides = n - 2
+                let right = (sides + 1) / 2
+                let left = sides / 2
+                points = [half.first!, half.last!]
+                points += along(half, right)
+                points += along(half, left).map { CGPoint(x: -$0.x, y: $0.y) }
+            }
+            // Spans x -16…16, y -12…17: scale the height to size.
             let k = size / 29
             let mid = CGPoint(x: 0, y: 2.5)
-            return evenly(curve, n).map { CGPoint(x: c.x + ($0.x - mid.x) * k, y: c.y + ($0.y - mid.y) * k) }
+            return points.map { CGPoint(x: c.x + ($0.x - mid.x) * k, y: c.y + ($0.y - mid.y) * k) }
         case "circle":
             return (0..<n).map {
                 let a = Double($0) / Double(n) * 2 * .pi - .pi / 2
@@ -114,6 +127,24 @@ extension Toolbox {
             let step: CGFloat = 110
             return (0..<n).map { CGPoint(x: c.x + (CGFloat($0) - CGFloat(n - 1) / 2) * step, y: c.y) }
         }
+    }
+
+    /// k points spread evenly along an open path, its ends excluded.
+    private static func along(_ path: [CGPoint], _ k: Int) -> [CGPoint] {
+        guard k > 0 else { return [] }
+        var lengths: [CGFloat] = [0]
+        for i in 1..<path.count {
+            lengths.append(lengths[i - 1] + hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y))
+        }
+        let total = lengths.last!
+        var out: [CGPoint] = []
+        var j = 0
+        for i in 1...k {
+            let want = total * CGFloat(i) / CGFloat(k + 1)
+            while j < lengths.count - 1 && lengths[j + 1] < want { j += 1 }
+            out.append(path[j])
+        }
+        return out
     }
 
     private static func evenly(_ curve: [CGPoint], _ n: Int) -> [CGPoint] {
