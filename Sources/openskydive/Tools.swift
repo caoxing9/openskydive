@@ -356,13 +356,13 @@ final class Toolbox {
         let flags = try modifiers(args["modifiers"])
         if let p = r.point { Overlay.shared.point(p, click: true) }
 
-        // Press controls through Accessibility: no mouse movement, works
-        // even when something covers them.
+        // Click with the real mouse, like a person would, so it can be followed
+        // on screen. Accessibility's press is the fallback for controls that
+        // have no position (or when OPENSKYDIVE_GLIDE=0 asks for speed).
         if let element = r.element, let info = r.info, button == .left, count == 1, flags.isEmpty,
+            r.point == nil || !Input.glides,
             Toolbox.pressable.contains(info.kind), AX.actions(element).contains(kAXPressAction)
         {
-            // Show the hand going there, then press it reliably.
-            if let point = r.point { Input.glide(to: point) }
             let error = AXUIElementPerformAction(element, kAXPressAction as CFString)
             // cannotComplete: the app is busy with what we pressed (a modal opened).
             if error == .success || error == .cannotComplete {
@@ -402,8 +402,9 @@ final class Toolbox {
 
     private func focus(_ r: Resolved) throws {
         if let p = r.point { Overlay.shared.point(p, click: true) }
-        if let element = r.element, let info = r.info, Toolbox.textInputs.contains(info.kind) {
-            if let point = r.point { Input.glide(to: point) }
+        if let element = r.element, let info = r.info, Toolbox.textInputs.contains(info.kind),
+            r.point == nil || !Input.glides
+        {
             AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             if let pid = AX.frontmost?.processIdentifier, let now = AX.focusedElement(AX.application(pid)),
                 CFEqual(now, element)
@@ -444,6 +445,10 @@ final class Toolbox {
         let app = (args["app"] as? String)?.trimmingCharacters(in: .whitespaces)
         let url = (args["url"] as? String)?.trimmingCharacters(in: .whitespaces)
         guard app?.isEmpty == false || url?.isEmpty == false else { throw ToolError("open needs app or url.") }
+        // Apps open the way a person opens them: the Dock icon, else Spotlight.
+        if let app, !app.isEmpty, url?.isEmpty != false, Input.glides, let how = Launcher.launch(app) {
+            return "opened \(app) \(how)"
+        }
         var arguments: [String] = []
         if let app, !app.isEmpty {
             let isBundle = app.contains(".") && !app.contains(" ") && !app.hasSuffix(".app")
