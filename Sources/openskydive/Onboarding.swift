@@ -90,6 +90,10 @@ final class Onboarding: NSObject {
         write(root, "setup-key")
         HUD().snapshot(to: "\(dir)/capsule.png", caption: L("Arranging the desktop into a heart", "把桌面图标排成心形"),
                        backdrop: NSColor(red: 0.85, green: 0.72, blue: 0.52, alpha: 1))
+        HUD().snapshot(to: "\(dir)/capsule-typing.png", caption: nil,
+                       typed: L("Look up how Jalen Green played tonight, then open his highlights on YouTube and put the best one in full screen",
+                                "看看杰伦格林今天的表现，然后去 YouTube 打开他的集锦，挑最好看的一个全屏播放，顺便把比分发给我"),
+                       backdrop: NSColor(red: 0.2, green: 0.22, blue: 0.27, alpha: 1))
         if let bar = dock.preview(for: L("Screen Recording", "屏幕录制"), width: 700) { write(bar, "setup-drag-bar") }
     }
 
