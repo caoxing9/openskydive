@@ -130,7 +130,10 @@ final class AppController: NSObject, NSTextFieldDelegate {
         AudioIO.requestAccess { [weak self] _ in
             guard let self else { return }
             let session = LiveSession(provider: realtime, voice: Settings.voice)
-            session.onLine = { [weak self] who, text in DispatchQueue.main.async { self?.hud.add(who, text) } }
+            session.onLine = { [weak self] who, text in
+                if who != "model" && who != "turn" { warn("[\(who)] \(text)") }
+                DispatchQueue.main.async { self?.hud.add(who, text) }
+            }
             session.onState = { [weak self] state in
                 guard let self else { return }
                 self.hud.state(state, label: realtime.label)
@@ -272,7 +275,6 @@ final class HUD: NSObject, NSTextFieldDelegate {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.sharingType = .none
 
         let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
         effect.material = .hudWindow

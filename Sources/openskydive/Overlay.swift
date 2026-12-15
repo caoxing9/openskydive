@@ -53,7 +53,6 @@ final class Overlay {
         panel.ignoresMouseEvents = true
         panel.level = .screenSaver
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]
-        panel.sharingType = .none
         panel.setFrame(screen.frame, display: false)
 
         let view = NSView(frame: NSRect(origin: .zero, size: screen.frame.size))

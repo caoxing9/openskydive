@@ -25,6 +25,7 @@ final class LiveSession {
     private var lastFrame = Date.distantPast
     private var forceFrame = true
     private var pendingTools = 0
+    private var said = ""
     private let lock = NSLock()
 
     init(provider: RealtimeProvider, voice: Bool) {
@@ -71,10 +72,13 @@ final class LiveSession {
         case .heard(let text):
             onLine?("you", text)
         case .said(let text):
+            said += text
             onLine?("model", text)
         case .interrupted:
             audio?.flush()
         case .turnDone:
+            if !said.isEmpty { warn("[model] \(said)") }
+            said = ""
             onLine?("turn", "")
         case .toolCall(let id, let name, let args):
             run(id: id, name: name, args: args)
@@ -148,7 +152,8 @@ final class LiveSession {
             let result = self.toolbox.call(name, args)
             var text = result.text
             if text.count > 12_000 { text = String(text.prefix(12_000)) + "\n…(cut)" }
-            if result.isError { self.onLine?("error", Outline.clean(text, 200)) }
+            if result.isError { self.onLine?("error", Outline.clean(text, 300)) }
+            warn("[result] \(name): \(Outline.clean(text, 300))")
             // The new screen goes first, so the model sees it with the result.
             self.lock.lock()
             self.forceFrame = true
