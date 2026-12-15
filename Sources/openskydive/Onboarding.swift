@@ -1,9 +1,10 @@
 import AppKit
 
-/// Setting up permissions the way it should feel: System Settings opens at
-/// the right list, a small panel sits beside it with the app's icon to drag
-/// into that list, each step ticks itself off as it is granted, and the app
-/// relaunches itself once Screen Recording (which needs a fresh process) is on.
+/// Setting up, the way Skydive does it: a window that says what the app
+/// needs, one card per permission that turns to "Done ✓" by itself, and —
+/// while System Settings is open at the right list — a bar docked to the
+/// bottom of its window with the app to drag up into that list. Then a page
+/// for the model key, and the first session starts.
 final class Onboarding: NSObject {
     static let shared = Onboarding()
 
@@ -11,22 +12,34 @@ final class Onboarding: NSObject {
         case accessibility, screen, key, done
     }
 
-    private var panel: NSPanel?
-    private var timer: Timer?
-    private var step: Step = .accessibility
-    private let rows = [NSTextField(labelWithString: ""), NSTextField(labelWithString: ""), NSTextField(labelWithString: "")]
-    private let hint = NSTextField(wrappingLabelWithString: "")
-    private let action = NSButton(title: "", target: nil, action: nil)
-    var onDone: (() -> Void)?
-
     static var needed: Bool { !AX.isTrusted || !Screen.canCapture || Settings.makeProvider() == nil }
 
-    // The key step: which service, the key, where to get one.
+    var onDone: (() -> Void)?
+
+    private var window: NSWindow?
+    private var timer: Timer?
+    private var step: Step = .accessibility
+    private var page = 0  // 0 permissions, 1 key
+    private var opened: Step?
+    private let dock = DragDock()
+
+    // Permissions page.
+    private let permissions = NSView()
+    private let axCard = Card(
+        symbol: "accessibility", title: L("Device Control", "设备控制"),
+        detail: L("Let OpenSkydive click and type when you ask.", "让 OpenSkydive 在你要求时点击和输入。"))
+    private let screenCard = Card(
+        symbol: "rectangle.dashed.badge.record", title: L("Screen Recording", "屏幕录制"),
+        detail: L("Let OpenSkydive see the screen it works on.", "让 OpenSkydive 看到它操作的屏幕。"))
+    private let pending = DashedBox()
+    private let next = NSButton(title: L("Continue", "继续"), target: nil, action: nil)
+
+    // Key page.
+    private let keyPage = NSView()
     private let service = NSSegmentedControl(labels: ["Gemini", "OpenAI"], trackingMode: .selectOne, target: nil, action: nil)
     private let keyField = NSSecureTextField()
     private let getKey = NSButton(title: "", target: nil, action: nil)
-    private var icon: DragIcon?
-    private var checking = false
+    private let save = NSButton(title: L("Save and Start", "保存并开始"), target: nil, action: nil)
 
     func showIfNeeded() {
         guard Onboarding.needed else { return }
@@ -34,180 +47,242 @@ final class Onboarding: NSObject {
     }
 
     func show() {
-        if panel == nil { panel = build() }
-        refresh(openSettings: true)
-        place()
-        panel?.orderFrontRegardless()
+        if window == nil { window = build() }
+        page = AX.isTrusted && Screen.canCapture ? 1 : 0
+        refresh()
+        window?.center()
+        NSApp.activate(ignoringOtherApps: true)
+        window?.makeKeyAndOrderFront(nil)
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            self?.refresh(openSettings: true)
-        }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.refresh() }
     }
 
-    private func build() -> NSPanel {
-        let size = NSSize(width: 340, height: 330)
-        let panel = KeyPanel(
+    func close() {
+        timer?.invalidate()
+        dock.hide()
+        window?.orderOut(nil)
+    }
+
+    /// Writes each page, and the bar for System Settings, as PNGs into `dir`.
+    func snapshot(to dir: String) {
+        let window = build()
+        self.window = window
+        func write(_ view: NSView, _ name: String) {
+            view.layoutSubtreeIfNeeded()
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png"))
+        }
+        let root = window.contentView!
+        axCard.state = .done
+        screenCard.state = .current
+        pending.frame = NSRect(x: 32, y: screenCard.frame.minY - 84, width: screenCard.frame.width, height: 64)
+        next.isEnabled = false
+        keyPage.isHidden = true
+        write(root, "setup-permissions")
+        permissions.isHidden = true
+        keyPage.isHidden = false
+        write(root, "setup-key")
+        if let bar = dock.preview(for: L("Screen Recording", "屏幕录制"), width: 700) { write(bar, "setup-drag-bar") }
+    }
+
+    // MARK: Building
+
+    private func build() -> NSWindow {
+        let size = NSSize(width: 560, height: 560)
+        let window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.isMovableByWindowBackground = true
-        panel.level = .floating
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.isReleasedWhenClosed = false
+        window.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        window.standardWindowButton(.zoomButton)?.isHidden = true
 
         let root = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-        root.material = .popover
+        root.material = .underWindowBackground
         root.state = .active
-        panel.contentView = root
+        window.contentView = root
 
-        let title = NSTextField(labelWithString: L("Set up OpenSkydive", "设置 OpenSkydive"))
-        title.font = .systemFont(ofSize: 15, weight: .semibold)
-        title.frame = NSRect(x: 20, y: size.height - 52, width: size.width - 40, height: 20)
-        root.addSubview(title)
-
-        for (i, row) in rows.enumerated() {
-            row.font = .systemFont(ofSize: 13)
-            row.frame = NSRect(x: 20, y: size.height - 84 - CGFloat(i) * 24, width: size.width - 40, height: 18)
-            root.addSubview(row)
+        for view in [permissions, keyPage] {
+            view.frame = root.bounds
+            view.autoresizingMask = [.width, .height]
+            root.addSubview(view)
         }
+        buildPermissions(size)
+        buildKey(size)
+        return window
+    }
 
-        let icon = DragIcon(frame: NSRect(x: 20, y: 78, width: 72, height: 72))
-        root.addSubview(icon)
-        self.icon = icon
+    private func header(_ into: NSView, _ size: NSSize, image: NSImage, title: String, subtitle: String) {
+        let icon = NSImageView(frame: NSRect(x: size.width / 2 - 40, y: size.height - 132, width: 80, height: 80))
+        icon.image = image
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        into.addSubview(icon)
+        let t = NSTextField(labelWithString: title)
+        t.font = .systemFont(ofSize: 26, weight: .bold)
+        t.alignment = .center
+        t.frame = NSRect(x: 20, y: size.height - 184, width: size.width - 40, height: 34)
+        into.addSubview(t)
+        let s = NSTextField(labelWithString: subtitle)
+        s.font = .systemFont(ofSize: 14)
+        s.textColor = .secondaryLabelColor
+        s.alignment = .center
+        s.frame = NSRect(x: 20, y: size.height - 212, width: size.width - 40, height: 20)
+        into.addSubview(s)
+    }
 
-        service.frame = NSRect(x: 20, y: 150, width: size.width - 40, height: 24)
+    private func buildPermissions(_ size: NSSize) {
+        let settings = NSWorkspace.shared.icon(forFile: "/System/Applications/System Settings.app")
+        header(
+            permissions, size, image: settings,
+            title: L("OpenSkydive works with macOS", "OpenSkydive 与 macOS 协作"),
+            subtitle: L("Allow both in System Settings to use your Mac with OpenSkydive.",
+                        "在系统设置里允许这两项，就能让 OpenSkydive 使用你的 Mac。"))
+        let w = size.width - 64
+        axCard.frame = NSRect(x: 32, y: size.height - 320, width: w, height: 84)
+        screenCard.frame = NSRect(x: 32, y: size.height - 416, width: w, height: 84)
+        pending.label.stringValue = L("COMPLETE IN SYSTEM SETTINGS", "在系统设置中完成")
+        for card in [axCard, screenCard] {
+            card.onOpen = { [weak self] in
+                guard let self else { return }
+                self.openPane(self.step)
+            }
+            permissions.addSubview(card)
+        }
+        permissions.addSubview(pending)
+
+        next.bezelStyle = .rounded
+        next.controlSize = .large
+        next.keyEquivalent = "\r"
+        next.target = self
+        next.action = #selector(continueToKey)
+        next.frame = NSRect(x: size.width - 152, y: 24, width: 128, height: 36)
+        permissions.addSubview(next)
+    }
+
+    private func buildKey(_ size: NSSize) {
+        header(
+            keyPage, size, image: Card.badge("key.fill", size: 80, radius: 18, glyph: 40),
+            title: L("Connect a voice model", "连接语音模型"),
+            subtitle: L("OpenSkydive talks through Gemini Live or OpenAI Realtime, with your key.",
+                        "OpenSkydive 通过 Gemini Live 或 OpenAI Realtime 对话，用你自己的密钥。"))
+        let card = NSView(frame: NSRect(x: 32, y: size.height - 400, width: size.width - 64, height: 160))
+        card.wantsLayer = true
+        card.layer?.cornerRadius = 20
+        card.layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.85).cgColor
+        keyPage.addSubview(card)
+
+        let cw = card.frame.width
+        service.frame = NSRect(x: 20, y: 112, width: cw - 40, height: 28)
         service.selectedSegment = Settings.provider == "openai" ? 1 : 0
         service.target = self
         service.action = #selector(serviceChanged)
-        root.addSubview(service)
-        keyField.frame = NSRect(x: 20, y: 112, width: size.width - 40, height: 26)
+        card.addSubview(service)
+        keyField.frame = NSRect(x: 20, y: 66, width: cw - 40, height: 30)
         keyField.bezelStyle = .roundedBezel
-        root.addSubview(keyField)
+        keyField.font = .systemFont(ofSize: 14)
+        keyField.target = self
+        keyField.action = #selector(saveKey)
+        card.addSubview(keyField)
         getKey.isBordered = false
-        getKey.contentTintColor = .linkColor
-        getKey.font = .systemFont(ofSize: 12)
+        getKey.font = .systemFont(ofSize: 13)
         getKey.alignment = .left
         getKey.target = self
         getKey.action = #selector(openKeyPage)
-        getKey.frame = NSRect(x: 18, y: 84, width: size.width - 40, height: 20)
-        root.addSubview(getKey)
+        getKey.frame = NSRect(x: 18, y: 26, width: cw - 40, height: 22)
+        card.addSubview(getKey)
 
-        hint.font = .systemFont(ofSize: 12)
-        hint.textColor = .secondaryLabelColor
-        hint.frame = NSRect(x: 104, y: 78, width: size.width - 124, height: 72)
-        root.addSubview(hint)
+        let back = BackButton(frame: NSRect(x: 24, y: 24, width: 36, height: 36))
+        back.onPress = { [weak self] in
+            self?.page = 0
+            self?.refresh()
+        }
+        keyPage.addSubview(back)
 
-        action.bezelStyle = .rounded
-        action.target = self
-        action.action = #selector(primary)
-        action.frame = NSRect(x: 20, y: 24, width: size.width - 40, height: 32)
-        action.keyEquivalent = "\r"
-        root.addSubview(action)
-        return panel
+        save.bezelStyle = .rounded
+        save.controlSize = .large
+        save.keyEquivalent = "\r"
+        save.target = self
+        save.action = #selector(saveKey)
+        save.frame = NSRect(x: size.width - 172, y: 24, width: 148, height: 36)
+        keyPage.addSubview(save)
+        updateKeyTexts()
     }
 
-    /// Beside System Settings: the right edge of the screen it is on.
-    private func place() {
-        guard let panel, let screen = NSScreen.main else { return }
-        let f = screen.visibleFrame
-        panel.setFrameOrigin(NSPoint(x: f.maxX - panel.frame.width - 24, y: f.midY - panel.frame.height / 2))
-    }
+    // MARK: State
 
-    private var opened: Step?
-
-    private func refresh(openSettings: Bool) {
+    private func refresh() {
         let ax = AX.isTrusted
         let screen = Screen.canCapture
         let hasKey = Settings.makeProvider() != nil
-        let next: Step = !ax ? .accessibility : !screen ? .screen : !hasKey ? .key : .done
-        rows[0].stringValue = (ax ? "✓  " : "1  ") + L("Accessibility — see and operate apps", "辅助功能 — 看见并操作应用")
-        rows[0].textColor = ax ? .systemGreen : .labelColor
-        rows[1].stringValue = (screen ? "✓  " : "2  ") + L("Screen Recording — see the screen", "屏幕录制 — 看见屏幕")
-        rows[1].textColor = screen ? .systemGreen : (ax ? .labelColor : .secondaryLabelColor)
-        rows[2].stringValue = (hasKey ? "✓  " : "3  ") + L("Model key — Gemini or OpenAI", "模型密钥 — Gemini 或 OpenAI")
-        rows[2].textColor = hasKey ? .systemGreen : (ax && screen ? .labelColor : .secondaryLabelColor)
-        let keyStep = next == .key
-        for view in [service, keyField, getKey] as [NSView] { view.isHidden = !keyStep }
-        icon?.isHidden = keyStep || next == .done
-        hint.isHidden = keyStep
-
-        switch next {
-        case .accessibility:
-            hint.stringValue = L("Switch OpenSkydive on in the Accessibility list, or drag this icon into it.", "在“辅助功能”列表里打开 OpenSkydive，或把这个图标拖进去。")
-            action.title = L("Open Accessibility Settings", "打开辅助功能设置")
-        case .screen:
-            hint.stringValue = L("Switch OpenSkydive on in the Screen Recording list, or drag this icon into it. macOS will offer to reopen OpenSkydive; say yes.", "在“屏幕录制”列表里打开 OpenSkydive，或把这个图标拖进去。macOS 会提示重新打开 OpenSkydive，选是。")
-            action.title = L("Open Screen Recording Settings", "打开屏幕录制设置")
-        case .key:
-            if !checking {
-                action.title = L("Save and Start", "保存并开始")
-                updateKeyTexts()
-            }
-        case .done:
-            hint.stringValue = L("All set. Press ⌃⌥Space to start a session.", "都好了。按 ⌃⌥Space 开始。")
-            action.title = L("Done", "完成")
+        let now: Step = !ax ? .accessibility : !screen ? .screen : !hasKey ? .key : .done
+        if now != step {
+            if step == .accessibility && now != .accessibility { warn("accessibility granted") }
+            step = now
         }
-        if next != step || opened == nil {
-            if step == .accessibility && next == .screen { warn("accessibility granted") }
-            step = next
-            if openSettings && opened != next { openPane(next) }
-        }
-        if next == .done {
-            timer?.invalidate()
+        if now == .done {
+            close()
             onDone?()
+            return
+        }
+
+        permissions.isHidden = page != 0
+        keyPage.isHidden = page != 1
+
+        axCard.state = ax ? .done : .current
+        screenCard.state = screen ? .done : (ax ? .current : .waiting)
+        // Under the cards, while one waits on System Settings, a dashed
+        // placeholder says where the work happens.
+        pending.frame = NSRect(x: 32, y: screenCard.frame.minY - 84, width: screenCard.frame.width, height: 64)
+        pending.isHidden = (ax && screen) || opened == nil
+        next.isEnabled = ax && screen
+
+        let waiting: Step? = !ax ? .accessibility : !screen ? .screen : nil
+        if page == 0, let waiting {
+            if opened != waiting { openPane(waiting) }
+            dock.show(for: waiting == .accessibility ? L("Accessibility", "辅助功能") : L("Screen Recording", "屏幕录制"))
+        } else {
+            dock.hide()
         }
     }
 
     private func openPane(_ step: Step) {
-        opened = step
         // Asking once puts OpenSkydive in the list (switched off), so a
         // toggle is enough even without dragging.
+        let anchor: String
         switch step {
         case .accessibility:
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(options)
+            anchor = "Privacy_Accessibility"
         case .screen:
             _ = CGRequestScreenCaptureAccess()
-        case .key:
-            // Typing needs the panel to take the keyboard.
-            NSApp.activate(ignoringOtherApps: true)
-            panel?.makeKeyAndOrderFront(nil)
-            panel?.makeFirstResponder(keyField)
+            anchor = "Privacy_ScreenCapture"
+        case .key, .done:
             return
-        case .done:
-            break
         }
-        let anchor: String
-        switch step {
-        case .accessibility: anchor = "Privacy_Accessibility"
-        case .screen: anchor = "Privacy_ScreenCapture"
-        case .key, .done: return
-        }
+        opened = step
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!)
-        // Settings comes to the front; keep the guide above it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in self?.panel?.orderFrontRegardless() }
     }
 
-    @objc private func primary() {
-        if step == .done {
-            panel?.orderOut(nil)
-            return
-        }
-        if step == .key {
-            saveKey()
-            return
-        }
-        openPane(step)
+    @objc private func continueToKey() {
+        page = 1
+        refresh()
+        window?.makeFirstResponder(keyField)
     }
 
+    // MARK: Key
+
+    private var checking = false
     private var chosen: String { service.selectedSegment == 1 ? "openai" : "gemini" }
 
     private func updateKeyTexts() {
         keyField.placeholderString = chosen == "openai" ? "sk-…" : L("Paste your Gemini API key", "粘贴 Gemini API 密钥")
         getKey.title = chosen == "openai"
             ? L("Get an OpenAI key →", "获取 OpenAI 密钥 →") : L("Get a free Gemini key →", "免费获取 Gemini 密钥 →")
+        getKey.contentTintColor = .linkColor
     }
 
     @objc private func serviceChanged() { updateKeyTexts() }
@@ -219,9 +294,9 @@ final class Onboarding: NSObject {
 
     /// Checks the key with the service before keeping it, so a typo shows
     /// here and not as a failed session.
-    private func saveKey() {
+    @objc private func saveKey() {
         let key = keyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else { return }
+        guard !key.isEmpty, !checking else { return }
         let provider = chosen
         var request: URLRequest
         if provider == "openai" {
@@ -233,68 +308,309 @@ final class Onboarding: NSObject {
         }
         request.timeoutInterval = 10
         checking = true
-        action.title = L("Checking…", "验证中…")
-        action.isEnabled = false
+        save.title = L("Checking…", "验证中…")
+        save.isEnabled = false
         URLSession.shared.dataTask(with: request) { [weak self] _, response, error in
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.checking = false
-                self.action.isEnabled = true
+                self.save.isEnabled = true
+                self.save.title = L("Save and Start", "保存并开始")
                 // A network failure is not the key's fault: keep it.
                 if status == 400 || status == 401 || status == 403 {
-                    self.action.title = L("Save and Start", "保存并开始")
                     self.getKey.title = L("That key was refused. Check it and try again.", "这个密钥被拒绝了，检查后再试。")
                     self.getKey.contentTintColor = .systemRed
                     return
                 }
-                if error != nil { warn("could not check the key: \(error!.localizedDescription); keeping it") }
-                self.getKey.contentTintColor = .linkColor
+                if let error { warn("could not check the key: \(error.localizedDescription); keeping it") }
                 Keychain.set(provider, key)
                 Settings.provider = provider
                 warn("\(provider) key saved from setup")
-                self.refresh(openSettings: false)
+                self.refresh()
             }
         }.resume()
     }
+}
 
-    func close() {
-        timer?.invalidate()
-        panel?.orderOut(nil)
+// MARK: - Pieces
+
+/// One permission: icon, what it is for, and on the right either a button
+/// to go and allow it or "Done ✓".
+final class Card: NSView {
+    enum State { case waiting, current, done }
+
+    var onOpen: (() -> Void)?
+    var state: State = .waiting {
+        didSet { if state != oldValue { update() } }
+    }
+
+    private let button = NSButton(title: L("Allow…", "去允许…"), target: nil, action: nil)
+    private let done = NSTextField(labelWithString: L("Done ✓", "完成 ✓"))
+
+    /// A white symbol on a blue rounded square, like a settings icon.
+    static func badge(_ symbol: String, size: CGFloat, radius: CGFloat, glyph: CGFloat) -> NSImage {
+        let config = NSImage.SymbolConfiguration(pointSize: glyph * 0.6, weight: .medium)
+            .applying(.init(paletteColors: [.white]))
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
+            NSColor.systemBlue.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            if let image {
+                let g = image.size
+                image.draw(in: NSRect(x: (size - g.width) / 2, y: (size - g.height) / 2, width: g.width, height: g.height))
+            }
+            return true
+        }
+    }
+
+    init(symbol: String, title: String, detail: String) {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 20
+        layer?.backgroundColor = NSColor.controlBackgroundColor.withAlphaComponent(0.85).cgColor
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.08
+        layer?.shadowRadius = 12
+        layer?.shadowOffset = CGSize(width: 0, height: -2)
+
+        let icon = NSImageView(frame: NSRect(x: 20, y: 18, width: 48, height: 48))
+        icon.image = Card.badge(symbol, size: 48, radius: 12, glyph: 40)
+        addSubview(icon)
+
+        let t = NSTextField(labelWithString: title)
+        t.font = .systemFont(ofSize: 16, weight: .semibold)
+        t.frame = NSRect(x: 84, y: 44, width: 300, height: 22)
+        addSubview(t)
+        let d = NSTextField(labelWithString: detail)
+        d.font = .systemFont(ofSize: 13)
+        d.textColor = .secondaryLabelColor
+        d.frame = NSRect(x: 84, y: 20, width: 300, height: 20)
+        addSubview(d)
+
+        button.bezelStyle = .rounded
+        button.target = self
+        button.action = #selector(open)
+        addSubview(button)
+        done.font = .systemFont(ofSize: 14, weight: .semibold)
+        addSubview(done)
+        update()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        button.frame = NSRect(x: bounds.width - 112, y: (bounds.height - 30) / 2, width: 92, height: 30)
+        done.sizeToFit()
+        done.frame.origin = NSPoint(x: bounds.width - done.frame.width - 24, y: (bounds.height - done.frame.height) / 2)
+    }
+
+    private func update() {
+        button.isHidden = state != .current
+        done.isHidden = state != .done
+        alphaValue = state == .waiting ? 0.5 : 1
+    }
+
+    @objc private func open() { onOpen?() }
+}
+
+/// The dashed "complete in System Settings" placeholder.
+final class DashedBox: NSView {
+    let label = NSTextField(labelWithString: "")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        label.font = .systemFont(ofSize: 12, weight: .semibold)
+        label.textColor = .tertiaryLabelColor
+        label.alignment = .center
+        addSubview(label)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        label.frame = NSRect(x: 0, y: (bounds.height - 16) / 2, width: bounds.width, height: 16)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 20, yRadius: 20)
+        path.setLineDash([5, 5], count: 2, phase: 0)
+        path.lineWidth = 1.5
+        NSColor.tertiaryLabelColor.setStroke()
+        path.stroke()
     }
 }
 
-/// The app's icon, dragged as the app bundle — what System Settings'
-/// privacy lists accept.
-final class DragIcon: NSView, NSDraggingSource {
-    private let image: NSImage = {
+/// A round back button.
+final class BackButton: NSView {
+    var onPress: (() -> Void)?
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.controlBackgroundColor.setFill()
+        NSBezierPath(ovalIn: bounds.insetBy(dx: 1, dy: 1)).fill()
+        let chevron = NSBezierPath()
+        chevron.move(to: NSPoint(x: bounds.midX + 3, y: bounds.midY + 7))
+        chevron.line(to: NSPoint(x: bounds.midX - 4, y: bounds.midY))
+        chevron.line(to: NSPoint(x: bounds.midX + 3, y: bounds.midY - 7))
+        chevron.lineWidth = 2
+        chevron.lineCapStyle = .round
+        chevron.lineJoinStyle = .round
+        NSColor.labelColor.setStroke()
+        chevron.stroke()
+    }
+
+    override func mouseDown(with event: NSEvent) { onPress?() }
+}
+
+/// The bar docked to the bottom of System Settings' window: an arrow up to
+/// the list and the app, ready to be dragged into it.
+final class DragDock {
+    private var panel: NSPanel?
+    private let text = NSTextField(labelWithString: "")
+    private var what = ""
+
+    func show(for what: String) {
+        if panel == nil { build() }
+        if what != self.what {
+            self.what = what
+            let s = L("Drag OpenSkydive to the list above to allow \(what)", "把 OpenSkydive 拖到上面的列表，以允许\(what)")
+            let attributed = NSMutableAttributedString(
+                string: s, attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor])
+            for bold in ["OpenSkydive", what] {
+                let r = (s as NSString).range(of: bold, options: .backwards)
+                if r.location != NSNotFound {
+                    attributed.addAttributes(
+                        [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.labelColor],
+                        range: r)
+                }
+            }
+            text.attributedStringValue = attributed
+        }
+        guard let settings = DragDock.settingsFrame() else {
+            panel?.orderOut(nil)
+            return
+        }
+        let frame = NSRect(x: settings.minX + 10, y: settings.minY + 10, width: settings.width - 20, height: 116)
+        if panel?.frame != frame { panel?.setFrame(frame, display: true) }
+        panel?.orderFrontRegardless()
+    }
+
+    func hide() { panel?.orderOut(nil) }
+
+    func preview(for what: String, width: CGFloat) -> NSView? {
+        show(for: what)
+        guard let view = panel?.contentView else { return nil }
+        panel?.orderOut(nil)
+        panel?.setFrame(NSRect(x: 0, y: 0, width: width, height: 116), display: false)
+        return view
+    }
+
+    private func build() {
+        let panel = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 600, height: 116), styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+
+        let bg = NSVisualEffectView()
+        bg.material = .popover
+        bg.state = .active
+        bg.wantsLayer = true
+        bg.layer?.cornerRadius = 18
+        bg.layer?.masksToBounds = true
+        panel.contentView = bg
+
+        let arrow = NSImageView()
+        arrow.image = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 26, weight: .bold))
+        arrow.contentTintColor = .systemBlue
+        arrow.translatesAutoresizingMaskIntoConstraints = false
+        bg.addSubview(arrow)
+        text.translatesAutoresizingMaskIntoConstraints = false
+        bg.addSubview(text)
+        let row = DragRow()
+        row.translatesAutoresizingMaskIntoConstraints = false
+        bg.addSubview(row)
+        NSLayoutConstraint.activate([
+            arrow.leadingAnchor.constraint(equalTo: bg.leadingAnchor, constant: 26),
+            arrow.topAnchor.constraint(equalTo: bg.topAnchor, constant: 12),
+            arrow.widthAnchor.constraint(equalToConstant: 30),
+            text.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: 10),
+            text.centerYAnchor.constraint(equalTo: arrow.centerYAnchor),
+            text.trailingAnchor.constraint(lessThanOrEqualTo: bg.trailingAnchor, constant: -16),
+            row.leadingAnchor.constraint(equalTo: bg.leadingAnchor, constant: 16),
+            row.trailingAnchor.constraint(equalTo: bg.trailingAnchor, constant: -16),
+            row.bottomAnchor.constraint(equalTo: bg.bottomAnchor, constant: -14),
+            row.heightAnchor.constraint(equalToConstant: 48),
+        ])
+        self.panel = panel
+    }
+
+    /// System Settings' front window, in Cocoa coordinates.
+    static func settingsFrame() -> NSRect? {
+        guard let settings = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.systempreferences").first,
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]]
+        else { return nil }
+        let primary = NSScreen.screens.first?.frame.maxY ?? 0
+        for info in list {
+            guard (info[kCGWindowOwnerPID as String] as? Int32) == settings.processIdentifier,
+                (info[kCGWindowLayer as String] as? Int) == 0,
+                let b = info[kCGWindowBounds as String] as? [String: CGFloat],
+                let w = b["Width"], let h = b["Height"], w > 300, h > 300
+            else { continue }
+            let x = b["X"] ?? 0, y = b["Y"] ?? 0
+            return NSRect(x: x, y: primary - y - h, width: w, height: h)
+        }
+        return nil
+    }
+}
+
+/// The app as a row (icon and name), dragged as the app bundle — what the
+/// privacy lists in System Settings accept.
+final class DragRow: NSView, NSDraggingSource {
+    private let icon: NSImage = {
         let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
-        icon.size = NSSize(width: 72, height: 72)
+        icon.size = NSSize(width: 64, height: 64)
         return icon
     }()
 
     override func draw(_ dirtyRect: NSRect) {
-        image.draw(in: bounds)
+        NSColor.controlBackgroundColor.setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+        NSColor.separatorColor.setStroke()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10).stroke()
+        icon.draw(in: NSRect(x: 12, y: (bounds.height - 30) / 2, width: 30, height: 30))
+        ("OpenSkydive" as NSString).draw(
+            at: NSPoint(x: 52, y: (bounds.height - 18) / 2),
+            withAttributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor])
     }
 
-    // The panel moves by its background; the icon must not, or dragging it
-    // drags the window. And it takes the first click without the panel
-    // being active, since System Settings is.
+    // The panel stays inactive while System Settings is in front: take the
+    // first click, and don't let it move the window instead of dragging.
     override var mouseDownCanMoveWindow: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+    override func mouseDown(with event: NSEvent) {}
 
-    override func resetCursorRects() {
-        addCursorRect(bounds, cursor: .openHand)
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let url = URL(fileURLWithPath: Bundle.main.bundlePath) as NSURL
-        let item = NSDraggingItem(pasteboardWriter: url)
-        item.setDraggingFrame(bounds, contents: image)
+    override func mouseDragged(with event: NSEvent) {
+        let item = NSDraggingItem(pasteboardWriter: URL(fileURLWithPath: Bundle.main.bundlePath) as NSURL)
+        let image = NSImage(size: NSSize(width: 48, height: 48), flipped: false) { [icon] r in
+            icon.draw(in: r)
+            return true
+        }
+        let start = convert(event.locationInWindow, from: nil)
+        item.setDraggingFrame(NSRect(x: start.x - 24, y: start.y - 24, width: 48, height: 48), contents: image)
         beginDraggingSession(with: [item], event: event, source: self)
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        .copy
+        context == .outsideApplication ? [.copy, .link, .generic] : []
     }
 }
