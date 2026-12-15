@@ -1,78 +1,73 @@
-# openskydive
+<div align="center">
 
-**Let any AI agent see and drive your Mac — fast.**
+# OpenSkydive
 
-openskydive is an open-source [MCP](https://modelcontextprotocol.io) server that gives Claude Code, Codex, Gemini CLI, Cursor or any MCP client eyes and hands on macOS. Inspired by OpenAI's Skydive, but model-agnostic: it uses the agent and subscription you already have.
+**Talk to your Mac and watch it work. Or give any AI agent eyes and hands on macOS.**
 
-Two ways in, one engine:
+An open-source take on OpenAI's Skydive: a voice computer-use app for macOS, and an MCP server that lets
+Claude Code, Codex, Gemini CLI, Cursor and any other agent see and drive your Mac — fast.
 
-- **OpenSkydive.app** — a menu bar app for live sessions: press **⌃⌥Space**, talk, and a model watches your screen and drives it while it talks back. Fully local (no key, nothing leaves your Mac), or Gemini Live / OpenAI Realtime for speed. Closest to Skydive.
-- **MCP server** — the same eyes and hands for Claude Code, Codex, Gemini CLI, Cursor and other agents, using the subscription you already have.
+[![CI](https://github.com/caoxing9/openskydive/actions/workflows/ci.yml/badge.svg)](https://github.com/caoxing9/openskydive/actions/workflows/ci.yml)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black?logo=apple)
+![Swift](https://img.shields.io/badge/Swift-native-F05138?logo=swift&logoColor=white)
+![MCP](https://img.shields.io/badge/MCP-server-6E56CF)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-## Live sessions (OpenSkydive.app)
+English · [简体中文](README.zh-CN.md)
+
+<img src="docs/capsule.png" width="520" alt="The OpenSkydive capsule at the top of the screen">
+
+</div>
+
+Press **⌃⌥Space**, say *"arrange my desktop icons into a heart"* or *"message Boris on Feishu: see you at 3"*,
+and the real pointer glides across your screen doing it while the model talks back. Press **Esc** and you have the screen back.
+
+## Why OpenSkydive
+
+- **Bring your own model.** Gemini Live or OpenAI Realtime with your own key, or fully local with Ollama / LM Studio. No subscription lock-in, no cloud of ours — there is none.
+- **Every agent, not one app.** The same engine is an MCP server: Claude Code, Codex, Gemini CLI, Cursor, Aries and any MCP client get `observe`, `act`, `click`, `type`… on your Mac.
+- **Fast.** Reads the macOS Accessibility tree in tens of milliseconds and aims at names (`"Save"`, `button:Send`) instead of guessing pixels; runs many steps per round trip; waits for the UI to settle instead of sleeping.
+- **You can watch it.** It moves your real pointer to each target and clicks the way you would, opens apps from the Dock or Spotlight, and stops the moment you press Esc.
+- **Native and small.** One Swift binary, no Electron, no Python, no browser. MIT licensed.
+
+|  | OpenSkydive | OpenAI Skydive | Screenshot-loop computer use |
+| --- | --- | --- | --- |
+| Open source | ✅ MIT | ❌ | varies |
+| Models | Gemini Live, OpenAI Realtime, local | OpenAI only | one vendor |
+| Usable by other agents (MCP) | ✅ | ❌ | rarely |
+| Targets | Accessibility names, then pixels | pixels + AX | pixels |
+| Steps per model round trip | many (`act`) | one | one |
+| Runs fully offline | ✅ (local model) | ❌ | ❌ |
+
+## Quick start
+
+Requires macOS 14+ and Xcode 26+ to build (fully local voice needs macOS 26).
 
 ```sh
-make install-app        # builds ~/Applications/OpenSkydive.app
+git clone https://github.com/caoxing9/openskydive && cd openskydive
+make install-app        # ~/Applications/OpenSkydive.app
 open ~/Applications/OpenSkydive.app
 ```
 
-1. Allow OpenSkydive under **Accessibility** and **Screen Recording** (System Settings → Privacy & Security), then reopen it. It asks for the microphone on the first session.
-2. Menu bar icon → **Model**: **Local Model** (no key — see below), Gemini Live (default `gemini-4-live`) or OpenAI Realtime (default `gpt-realtime-2.1`); **Set API Key…** (kept in your keychain; `GEMINI_API_KEY` / `OPENAI_API_KEY` also work).
-3. Press **⌃⌥Space** and say what you want. A panel shows what it heard, said and did; you can type there too. **Esc** stops an action; ⌃⌥Space ends the session.
+The setup guide walks you through two permissions — a bar docks to System Settings with the app to drag into each list — and then asks for a model key (a free Gemini key works). Saving starts your first session.
 
-How it works: the mic streams to the model with echo cancellation (so it can be interrupted mid-sentence), screen frames go up when the screen changes (at most one a second, and right after every action), and the model's function calls run on the engine below — Accessibility-first targets, batched `act` steps, settle-on-change. Live sessions are billed by the provider to your key.
+<p align="center">
+  <img src="docs/setup-permissions.png" width="380" alt="Setup: permissions">
+  <img src="docs/setup-key.png" width="380" alt="Setup: model key">
+</p>
 
-`openskydive probe <local|gemini|openai> "hello"` runs one text-only round to check a key or server and the connection.
+### Things to say
 
-### Fully local
+- "Open Feishu, find Boris and send him 你好"
+- "Arrange the desktop icons into a heart" · "Put the desktop back"
+- "Open Safari and look up tomorrow's weather in Paris"
 
-No API key and nothing leaves your Mac: Apple's on-device speech recognition hears you (macOS 26+; the language pack downloads once), a local vision model behind any OpenAI-compatible server decides, and the system voice answers. It is turn-based — pause and it acts — and each turn carries the control outline as text, so even small models aim at names rather than pixels.
+OpenSkydive replies in the language you speak (中文 and English are built in). It does what you ask without nagging, and asks first only before sending messages or email, paying, or deleting.
 
-```sh
-brew install ollama && brew services start ollama
-ollama pull qwen3-vl:30b      # ~20 GB; a 3B-active MoE vision model with tool calling
-```
-
-Then pick **Model → Local Model**. **Set Local Server…** points at LM Studio (`http://localhost:1234/v1`), llama.cpp or mlx-lm instead; **Set Model Id…** picks another model (smaller: `qwen3-vl:8b`); **Speech Language** switches between 中文 and English.
-
-Note: `make app` signs with your Developer ID or Apple Development certificate when you have one, so permissions survive rebuilds. Without one it is ad-hoc signed and macOS asks again after each rebuild (`SIGN="…"` picks an identity).
-
-## Why it is fast
-
-Classic computer use is a slow loop: screenshot → upload → model thinks → one click → repeat. Most of the time goes to round trips and re-reading pixels. openskydive cuts both:
-
-- **Accessibility first, pixels second.** `observe` returns the front app's controls as a compact outline with ids and frames, read straight from the macOS Accessibility tree in tens of milliseconds. The model aims at `e12`, `"Save"` or `"button:Save"` instead of guessing coordinates. Screenshots are there when the outline is not enough (canvas, images, games).
-- **Many steps per round trip.** `act` runs a whole sequence (open, click, type, wait for, …) in one call, locally, and returns only the result. The model plans; openskydive executes.
-- **No fixed sleeps.** Between steps it waits until the UI actually settles (AX state and a tiny screen fingerprint stop changing), usually 100–200 ms.
-- **Direct presses.** Buttons, links and menu items are pressed through Accessibility — no mouse travel, and your cursor stays where it is.
-- **Fast typing.** Unicode keystrokes for short text, clipboard paste (restored afterwards) for long text.
-
-## You stay in control
-
-- A purple border shows which display the agent is driving, and its own cursor and ripples show each click.
-- **Press Esc** at any time: the action underway stops, and the agent is told you took over.
-- Everything runs locally. No server, no telemetry, nothing leaves your Mac except what your agent sends to its own model.
-
-## Install
-
-Requires macOS 14+ (live local sessions: macOS 26+) and Xcode 26+ to build.
+## Use it from your agent (MCP)
 
 ```sh
-git clone https://github.com/caoxing9/openskydive
-cd openskydive
-make install            # builds a release binary into ~/.local/bin/openskydive
-openskydive doctor      # checks permissions and shows what it can see
-```
-
-### Permissions
-
-macOS grants **Accessibility** (required) and **Screen Recording** (for screenshots) to the app that launches the server — your terminal, Claude, Codex, Cursor, Aries… Allow that app in System Settings → Privacy & Security, then restart it. The `permissions` tool (or `openskydive doctor`) tells you what is missing.
-
-## Use it with your agent
-
-**Claude Code**
-
-```sh
+make install                                   # ~/.local/bin/openskydive
 claude mcp add openskydive -- ~/.local/bin/openskydive
 ```
 
@@ -89,46 +84,75 @@ command = "/Users/you/.local/bin/openskydive"
 { "mcpServers": { "openskydive": { "command": "/Users/you/.local/bin/openskydive" } } }
 ```
 
-Then just ask: *"Open Safari, search for the weather in Paris and tell me tomorrow's high."*
+macOS grants Accessibility and Screen Recording to the app that launches the server (your terminal, Claude, Codex, Cursor…): allow it once in System Settings → Privacy & Security. `openskydive doctor` shows what is missing.
 
-## Tools
+### Tools
 
 | Tool | What it does |
 | --- | --- |
 | `observe` | Front app, windows, and an outline of controls and text with ids and frames. Optional screenshot. |
-| `act` | Runs `click`, `type`, `key`, `scroll`, `drag`, `open`, `wait`, `wait_for` steps in a row, settling between them; stops at the first failure; returns the new outline. |
-| `click` | By id, text, `role:text` or `x,y`. Right/double clicks and modifiers. |
-| `type` | Into a target (focusing it first) or the focused control; `replace`, `submit`. |
-| `key` | `cmd+t`, `return`, `cmd+shift+4`; several separated by spaces. |
-| `scroll` / `drag` | At or between targets. |
-| `open` | An app (name or bundle id), a URL or a file. |
-| `find` | Find elements by text without a full observe. |
-| `permissions` | Check or request Accessibility and Screen Recording. |
+| `act` | Runs `click`, `type`, `key`, `scroll`, `drag`, `open`, `wait`, `wait_for` in a row, settling between steps; stops at the first failure; returns the new outline. |
+| `click` · `type` · `key` · `scroll` · `drag` | One action, with the real mouse and keyboard. |
+| `open` | An app by the name you'd say (`飞书`, `Safari`), via its Dock icon or Spotlight; or a URL or file. |
+| `arrange` | Drags desktop icons (or any targets) into a heart, circle, grid or row in one call — and `restore` puts them back. |
+| `find` | Finds elements by text without a full observe. |
+| `permissions` | Checks or requests Accessibility and Screen Recording. |
 
-Targets: `"e12"` (id from the latest observe), `"Save"` (visible text), `"button:Save"`, `"textfield:Search"`, or `"640,360"` in screenshot pixels. All coordinates are screenshot pixels of the display holding the focused window (scaled to at most 1280 px on the long edge; set `OPENSKYDIVE_MAX_EDGE` to change it).
-
-Example `act` call:
+Targets: `"e12"` (an id from the latest observe), `"Save"` (visible text), `"button:Save"`, `"textfield:Search"`, or `"640,360"` in screenshot pixels. Coordinates are checked: they must be on screen and belong to the app last looked at.
 
 ```json
 {
   "steps": [
     { "action": "open", "app": "Safari", "url": "https://duckduckgo.com" },
-    { "action": "type", "target": "searchfield:Search", "text": "weather paris", "submit": true },
+    { "action": "type", "target": "textfield:Search", "text": "weather paris", "submit": true },
     { "action": "wait_for", "text": "Paris" }
   ]
 }
 ```
 
+## How it works
+
+```
+ you ──voice──▶ Gemini Live / OpenAI Realtime / local model ──tool calls──┐
+                         ▲ screen frames (on change, ≤1/s)               │
+                         └────────────── OpenSkydive engine ◀────────────┘
+ Claude Code · Codex · Cursor ──MCP (stdio)──▶ OpenSkydive engine
+                                              ├─ Accessibility tree → outline with ids
+                                              ├─ ScreenCaptureKit → screenshots, change detection
+                                              └─ CGEvent → real pointer, clicks, keys
+```
+
+- **Accessibility first, pixels second.** `observe` turns the AX tree into a compact outline; models aim at ids and names. Screenshots cover canvases, images and apps that expose nothing.
+- **Many steps per round trip.** `act` executes a plan locally and returns only the result.
+- **Settle, don't sleep.** Between steps it waits for the AX state and a tiny screen fingerprint to stop changing — usually 100–200 ms.
+- **Live audio.** Mic on its own engine with voice processing, the model's voice on another; sessions resume across server-side resets.
+
+### Fully local
+
+```sh
+brew install ollama && brew services start ollama
+ollama pull qwen3-vl:30b
+```
+
+Pick **Model → Local Model** in the menu bar. Apple's on-device speech recognition hears you, the local model decides, the system voice answers, and nothing leaves your Mac. **Set Local Server…** points at LM Studio, llama.cpp or mlx-lm instead.
+
 ## Options
 
-- `--no-overlay` or `OPENSKYDIVE_OVERLAY=0` — no border or agent cursor.
+- `--no-overlay` / `OPENSKYDIVE_OVERLAY=0` — no click ripples.
+- `OPENSKYDIVE_GLIDE=0` — jump instead of gliding the pointer (faster, less watchable).
 - `OPENSKYDIVE_MAX_EDGE` — screenshot size (default 1280).
+- `openskydive probe <gemini|openai|local> "text"` — one round with a provider, to check a key.
+- `openskydive setup-preview <dir> [en|zh]` — renders the setup guide to PNGs.
 
 ## Roadmap
 
-- Local vision model (MLX) to ground clicks in apps with no Accessibility tree, without a round trip to the big model.
-- Windows and Linux backends behind the same MCP tools.
+- Pause automatically when you touch the mouse or keyboard
+- A signed, notarized download (no build needed)
+- AppleScript actions for scriptable apps; a local grounding model for apps with no Accessibility tree
+- Windows and Linux backends behind the same MCP tools
+
+Ideas and pull requests are welcome — see [CONTRIBUTING.md](CONTRIBUTING.md). If OpenSkydive is useful to you, a ⭐ helps others find it.
 
 ## License
 
-MIT
+[MIT](LICENSE). Not affiliated with OpenAI; "Skydive" is theirs.

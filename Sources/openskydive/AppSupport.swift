@@ -143,5 +143,9 @@ enum Settings {
 
 /// The interface follows the speech language: Chinese when that is Chinese.
 func L(_ english: String, _ chinese: String) -> String {
-    Settings.speechLocale.identifier.hasPrefix("zh") ? chinese : english
+    if let forced = interfaceLanguage { return forced == "zh" ? chinese : english }
+    return Settings.speechLocale.identifier.hasPrefix("zh") ? chinese : english
 }
+
+/// Overrides the interface language (docs previews render in either).
+nonisolated(unsafe) var interfaceLanguage: String?

@@ -122,6 +122,44 @@ final class HUD: NSObject, NSTextFieldDelegate {
         pill.setFrameOrigin(NSPoint(x: f.midX - capsule.width / 2 - inset, y: f.maxY - pill.frame.height - 6))
     }
 
+    /// Draws the capsule with a caption onto a backdrop, for docs.
+    func snapshot(to path: String, caption text: String, backdrop: NSColor) {
+        build()
+        field.placeholderString = L("Control computer", "控制电脑")
+        guard let root = pill?.contentView else { return }
+        let pad: CGFloat = 28
+        let canvas = NSView(frame: NSRect(x: 0, y: 0, width: root.frame.width + pad * 2 + 80, height: root.frame.height + 90))
+        canvas.wantsLayer = true
+        canvas.layer?.backgroundColor = backdrop.cgColor
+        root.removeFromSuperview()
+        root.frame.origin = NSPoint(x: pad + 40 - inset / 2, y: canvas.frame.height - root.frame.height - 18)
+        // Glass doesn't draw offscreen: a frosted capsule stands in for it.
+        let glass = NSView(frame: NSRect(x: root.frame.minX + inset, y: root.frame.minY, width: capsule.width, height: capsule.height))
+        glass.wantsLayer = true
+        glass.layer?.cornerRadius = capsule.height / 2
+        glass.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.72).cgColor
+        glass.layer?.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
+        glass.layer?.borderWidth = 1
+        canvas.addSubview(glass)
+        canvas.addSubview(root)
+        let label = NSTextField(labelWithString: text)
+        label.font = .systemFont(ofSize: 14, weight: .semibold)
+        label.alignment = .center
+        label.sizeToFit()
+        let w = label.frame.width + 32
+        let bubble = NSView(frame: NSRect(x: root.frame.minX + inset + capsule.width / 2 - w / 2, y: root.frame.minY - 42, width: w, height: 32))
+        bubble.wantsLayer = true
+        bubble.layer?.cornerRadius = 16
+        bubble.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.9).cgColor
+        label.frame = NSRect(x: 16, y: 7, width: label.frame.width, height: 18)
+        bubble.addSubview(label)
+        canvas.addSubview(bubble)
+        canvas.layoutSubtreeIfNeeded()
+        guard let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) else { return }
+        canvas.cacheDisplay(in: canvas.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    }
+
     func show(label: String) {
         hideWork?.cancel()
         if pill == nil { build() }

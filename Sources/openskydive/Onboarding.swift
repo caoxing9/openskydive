@@ -83,6 +83,8 @@ final class Onboarding: NSObject {
         permissions.isHidden = true
         keyPage.isHidden = false
         write(root, "setup-key")
+        HUD().snapshot(to: "\(dir)/capsule.png", caption: L("Arranging the desktop into a heart", "把桌面图标排成心形"),
+                       backdrop: NSColor(red: 0.85, green: 0.72, blue: 0.52, alpha: 1))
         if let bar = dock.preview(for: L("Screen Recording", "屏幕录制"), width: 700) { write(bar, "setup-drag-bar") }
     }
 
