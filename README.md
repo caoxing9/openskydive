@@ -24,7 +24,7 @@ How it works: the mic streams to the model with echo cancellation (so it can be 
 
 `openskydive probe gemini "hello"` runs one text-only round to check a key and the connection.
 
-Note: the app is ad-hoc signed, so macOS asks for its permissions again after each rebuild.
+Note: `make app` signs with your Developer ID or Apple Development certificate when you have one, so permissions survive rebuilds. Without one it is ad-hoc signed and macOS asks again after each rebuild (`SIGN="…"` picks an identity).
 
 ## Why it is fast
 

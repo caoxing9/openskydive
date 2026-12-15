@@ -8,7 +8,29 @@ enum Version {
 /// Everything not meant for the MCP client goes to stderr: stdout carries
 /// the JSON-RPC stream and nothing else.
 func warn(_ message: String) {
-    FileHandle.standardError.write(Data("openskydive: \(message)\n".utf8))
+    let line = "openskydive: \(message)\n"
+    FileHandle.standardError.write(Data(line.utf8))
+    AppLog.write(line)
+}
+
+/// The menu bar app has no terminal: it also logs to
+/// ~/Library/Logs/OpenSkydive.log.
+enum AppLog {
+    static var enabled = false
+    private static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/OpenSkydive.log")
+
+    static func write(_ line: String) {
+        guard enabled else { return }
+        let stamped = ISO8601DateFormatter().string(from: Date()) + " " + line
+        if let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(stamped.utf8))
+            try? handle.close()
+        } else {
+            try? Data(stamped.utf8).write(to: url)
+        }
+    }
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
@@ -66,6 +88,8 @@ if overlayEnabled {
 Takeover.install()
 
 if appMode {
+    AppLog.enabled = true
+    warn("app \(Version.string) starting; accessibility \(AX.isTrusted), screen recording \(Screen.canCapture)")
     AppController.shared.start()
 } else {
     let server = Server(toolbox: Toolbox())

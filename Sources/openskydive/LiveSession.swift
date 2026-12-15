@@ -58,6 +58,12 @@ final class LiveSession {
 
     private func handle(_ event: RealtimeEvent) {
         switch event {
+        case .error(let m): warn("live error: \(m)")
+        case .closed(let r): warn("live closed: \(r ?? "-")")
+        case .ready: warn("live ready")
+        default: break
+        }
+        switch event {
         case .ready:
             DispatchQueue.main.async { self.beginStreaming() }
         case .audio(let pcm):

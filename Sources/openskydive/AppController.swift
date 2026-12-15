@@ -83,6 +83,7 @@ final class AppController: NSObject, NSTextFieldDelegate {
     }
 
     private func startSession() {
+        warn("start session: provider \(Settings.provider), accessibility \(AX.isTrusted), key \(Settings.apiKey(for: Settings.provider) != nil)")
         guard AX.isTrusted else {
             showPermissions()
             return

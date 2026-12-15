@@ -16,7 +16,10 @@ final class HotKey {
         HotKey.nextID += 1
         HotKey.handlers[id] = handler
         let hotKeyID = EventHotKeyID(signature: OSType(0x4F53_4B59), id: id)  // 'OSKY'
-        RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        let status = RegisterEventHotKey(keyCode, modifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
+        if status != noErr {
+            warn("could not register the shortcut (\(status)); another app may own it")
+        }
     }
 
     deinit {
@@ -34,6 +37,7 @@ final class HotKey {
                 GetEventParameter(
                     event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                     MemoryLayout<EventHotKeyID>.size, nil, &id)
+                warn("shortcut pressed")
                 if let handler = HotKey.handlers[id.id] { DispatchQueue.main.async(execute: handler) }
                 return noErr
             }, 1, &spec, nil, nil)
