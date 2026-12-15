@@ -217,10 +217,12 @@ final class HUD: NSObject, NSTextFieldDelegate {
 
     /// Thinking or working: the status line is up; replies step down for it.
     private func think(_ on: Bool) {
-        if on { status(statusLabel.stringValue.isEmpty || !thinkingShown ? L("Thinking…", "思考中…") : nil) }
-        else { status(nil) }
-        guard thinkingShown != on else { return }
+        let was = thinkingShown
+        // Set first: status(nil) keeps the line up while thinking is on.
         thinkingShown = on
+        if on { status(statusLabel.stringValue.isEmpty || !was ? L("Thinking…", "思考中…") : nil) }
+        else { status(nil) }
+        guard was != on else { return }
         if let captionPanel, captionPanel.isVisible, !captionText.isEmpty || !earlier.isEmpty {
             showCaption(captionText, color: captionColor)
         }
@@ -445,6 +447,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         case "turn":
             lastWho = ""
             working(false)
+            think(false)
             field.placeholderString = L("Control computer", "控制电脑")
             fadeCaption(after: min(12, 2.5 + Double(modelLine.count) / 25))
         case "model":

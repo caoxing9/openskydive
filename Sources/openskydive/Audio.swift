@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import ObjCCatch
 import Foundation
 
@@ -64,23 +65,84 @@ final class AudioIO {
     private var buffers = 0
     private var voiceProcessing = true
 
-    /// A mic that starts but delivers nothing is restarted plain.
+    /// A mic that stops delivering is started again, for as long as the
+    /// session runs: a Bluetooth headset switching to its call profile when
+    /// the mic opens, or a device change, can leave the engine running but
+    /// deaf. Each try flips voice processing, which some devices refuse.
+    private var watching = false
+    private var stalls = 0
+    private var heard = false
+    /// Whether voice processing was on the last time the mic worked.
+    private var worked: Bool?
+
     private func watchMic() {
-        let seen = buffers
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-            guard let self, self.running else { return }
-            if self.buffers == seen {
-                warn("microphone silent; restarting it")
-                try? self.restartMic(voiceProcessing: !self.voiceProcessing)
-                self.startedAt = Date()
+        guard !watching else { return }
+        watching = true
+        var seen = buffers
+        func check() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+                guard let self else { return }
+                guard self.running else {
+                    self.watching = false
+                    return
+                }
+                if self.buffers == seen {
+                    self.stalls += 1
+                    if self.stalls <= 6 || self.stalls % 10 == 0 {
+                        warn("microphone silent on \(AudioIO.inputName()) (try \(self.stalls)); restarting it")
+                    }
+                    do {
+                        // The mode that last worked first, then the other.
+                        let first = self.worked ?? false
+                        try self.restartMic(voiceProcessing: self.stalls % 2 == 1 ? first : !first)
+                    } catch {
+                        warn("microphone restart failed: \(error.localizedDescription)")
+                    }
+                    self.startedAt = Date()
+                } else if self.stalls > 0 || !self.heard {
+                    warn("microphone live on \(AudioIO.inputName()) (voice processing \(self.voiceProcessing))")
+                    self.worked = self.voiceProcessing
+                    self.stalls = 0
+                    self.heard = true
+                }
+                seen = self.buffers
+                check()
             }
+        }
+        check()
+    }
+
+    /// The default input device's name, for the log.
+    static func inputName() -> String {
+        var id = AudioDeviceID(0)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultInputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &id) == noErr
+        else { return "?" }
+        var name: Unmanaged<CFString>?
+        size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+        address.mSelector = kAudioObjectPropertyName
+        guard AudioObjectGetPropertyData(id, &address, 0, nil, &size, &name) == noErr, let name else { return "?" }
+        return name.takeRetainedValue() as String
+    }
+
+    /// Puts in a fresh engine. The old one is stopped and let go off the main
+    /// thread: AVAudioEngine's dealloc waits on its own queue, which can be
+    /// waiting on the main thread after a device change, and hung the app.
+    private func freshEngine() {
+        let old = engine
+        engine = AVAudioEngine()
+        DispatchQueue.global(qos: .utility).async {
+            old.inputNode.removeTap(onBus: 0)
+            old.stop()
+            _ = old
         }
     }
 
     private func restartMic(voiceProcessing: Bool) throws {
-        engine.inputNode.removeTap(onBus: 0)
-        engine.stop()
-        engine = AVAudioEngine()
+        freshEngine()
         var last: Error?
         for delay in [0.3, 0.8, 1.5] {
             usleep(useconds_t(delay * 1_000_000))
@@ -89,23 +151,20 @@ final class AudioIO {
                 return
             } catch {
                 last = error
-                engine = AVAudioEngine()
+                freshEngine()
             }
         }
         throw last ?? ToolError("Could not start the microphone.")
     }
 
-    /// Headphones connected, the default device changed: start over on the new ones.
+    /// Headphones connected, the default device changed. Nothing is torn
+    /// down here: opening a headset's mic switches its profile and announces
+    /// a change itself, and starting over on each one never settles. A mic
+    /// the change left deaf is restarted by the watch; the voice's engine
+    /// starts again on the next thing said.
     private func devicesChanged() {
-        // Our own engines starting announce a change too; only later ones count.
         guard running, Date().timeIntervalSince(startedAt) > 2 else { return }
-        warn("audio devices changed; reconnecting")
-        stop()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            guard let self else { return }
-            self.engine = AVAudioEngine()
-            do { try self.start() } catch { warn("microphone after the device change: \(error)") }
-        }
+        warn("audio devices changed (input \(AudioIO.inputName()))")
     }
 
     private func startMic(voiceProcessing: Bool) throws {
@@ -170,6 +229,8 @@ final class AudioIO {
             return false
         }
         node.play()
+        // The old engine goes off the main thread too (see freshEngine).
+        if let old = speaker { DispatchQueue.global(qos: .utility).async { old.stop(); _ = old } }
         speaker = out
         player = node
         return true
