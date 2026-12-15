@@ -64,6 +64,13 @@ if arguments.first == "probe" {
     Probe.run(Array(arguments.dropFirst()))
 }
 
+// Renders the setup guide's pages to PNGs (for docs and design checks).
+if arguments.first == "setup-preview", arguments.count > 1 {
+    _ = NSApplication.shared
+    Onboarding.shared.snapshot(to: arguments[1])
+    exit(0)
+}
+
 if arguments.first == "doctor" {
     Doctor.run()
     exit(0)
