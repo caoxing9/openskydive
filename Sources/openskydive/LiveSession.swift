@@ -129,7 +129,10 @@ final class LiveSession {
         lock.unlock()
         lastThumb = thumb
         Screen.refresh()
+        let front = AX.frontmost?.processIdentifier
         guard let jpeg = try? Screen.screenshot(quality: 0.6) else { return }
+        // The model has now seen this app's screen, so its coordinates count.
+        if let front { toolbox.seenApp = front }
         lastFrame = Date()
         provider.sendFrame(jpeg)
     }
