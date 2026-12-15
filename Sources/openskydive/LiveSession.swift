@@ -82,6 +82,9 @@ final class LiveSession {
         DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: item)
     }
 
+    /// Stops the model's voice (the person is about to talk).
+    func hush() { audio?.flush() }
+
     /// Typed instead of spoken.
     func send(text: String) {
         onLine?("you", text)

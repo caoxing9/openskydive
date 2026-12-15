@@ -77,10 +77,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         }
         hud.onSubmit = { [weak self] text in self?.session?.send(text: text) }
         hud.onClose = { [weak self] in self?.stopSession() }
-        hud.onMic = { [weak self] in
-            guard let session = self?.session else { return }
-            session.setListening(!session.listening)
-        }
+        hud.onMic = { [weak self] in self?.micClicked() }
 
         // Set up (permissions, then the key): close the guide and go.
         Onboarding.shared.onDone = { [weak self] in
@@ -195,6 +192,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             switch verb {
             case "start": if session == nil { startSession() }
             case "stop": stopSession()
+            case "mic": micClicked()
             default:
                 if Date().timeIntervalSince(launched) < 3 {
                     // Launched by this very link: wait for the launch's own start.
@@ -247,7 +245,72 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         }
     }
 
+    /// The dictation running now, if any (a `Dictation` on macOS 26).
+    private var dictation: AnyObject?
+    private var dictationCap: DispatchWorkItem?
+
+    /// The capsule's mic: first click listens, the words fill the field as
+    /// they are said, second click sends them. Before macOS 26 there is no
+    /// on-device transcriber, so the mic streams to the model instead.
+    private func micClicked() {
+        warn("mic clicked: session \(session != nil), dictating \(dictation != nil)")
+        guard let session else { return }
+        guard #available(macOS 26, *) else {
+            session.setListening(!session.listening)
+            return
+        }
+        if let running = dictation as? Dictation {
+            dictationCap?.cancel()
+            hud.listening(false)
+            running.finish { [weak self] text in
+                guard let self, self.dictation === running else { return }
+                self.dictation = nil
+                warn("[dictated] \(text)")
+                self.hud.dictated(text)
+                if !text.isEmpty { self.hud.send() }
+            }
+            return
+        }
+        let new = Dictation()
+        dictation = new
+        session.hush()
+        hud.listening(true)
+        new.onText = { [weak self] text in
+            guard self?.dictation === new else { return }
+            self?.hud.dictated(text)
+        }
+        new.onError = { [weak self] message in
+            warn("dictation: \(message)")
+            self?.hud.add("error", message)
+        }
+        new.start(locale: Settings.speechLocale) { [weak self] error in
+            guard let self, self.dictation === new else { return }
+            if let error {
+                self.dictation = nil
+                self.hud.listening(false)
+                self.hud.add("error", L("Microphone: \(error.localizedDescription)", "麦克风出错：\(error.localizedDescription)"))
+                return
+            }
+            warn("dictation on")
+            // Never left open: a minute in, it sends what it has.
+            let cap = DispatchWorkItem { [weak self] in
+                if self?.dictation === new { self?.micClicked() }
+            }
+            self.dictationCap = cap
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: cap)
+        }
+    }
+
+    private func stopDictation() {
+        dictationCap?.cancel()
+        if #available(macOS 26, *) { (dictation as? Dictation)?.cancel() }
+        dictation = nil
+        hud.listening(false)
+    }
+
     private func stopSession() {
+        if session != nil { warn("session stopped") }
+        stopDictation()
         session?.stop()
         session = nil
         setIcon(live: false)

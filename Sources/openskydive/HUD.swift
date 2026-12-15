@@ -418,14 +418,26 @@ final class HUD: NSObject, NSTextFieldDelegate {
         pill?.orderFrontRegardless()
     }
 
-    /// Off: a struck-through mic. On: a filled one in the accent colour.
+    /// Off: a struck-through mic. On: a filled red one, and the field says
+    /// it is listening until the first words show up there.
     func listening(_ on: Bool) {
         micOn = on
         mic.image = NSImage(systemSymbolName: on ? "mic.fill" : "mic.slash", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
-        mic.contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
-        mic.toolTip = on ? L("Listening — click to stop", "正在听 — 点击关闭") : L("Click to talk", "点击说话")
+        mic.contentTintColor = on ? .systemRed : .secondaryLabelColor
+        mic.toolTip = on ? L("Listening — click to send", "正在听 — 点击发送") : L("Click to talk", "点击说话")
+        field.placeholderString = on ? L("Listening…", "正在听…") : L("Control computer", "控制电脑")
+        relayout()
     }
+
+    /// Dictated words so far, shown in the field as they come.
+    func dictated(_ text: String) {
+        field.stringValue = text
+        relayout()
+    }
+
+    /// Sends what is in the field, as if Return was pressed.
+    func send() { submit() }
 
     private func working(_ on: Bool) {
         // The stop button only appears once it is doing something, beside the
