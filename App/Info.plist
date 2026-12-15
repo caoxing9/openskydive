@@ -8,6 +8,8 @@
 	<string>openskydive</string>
 	<key>CFBundleIdentifier</key>
 	<string>dev.openskydive.app</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleName</key>
 	<string>OpenSkydive</string>
 	<key>CFBundleDisplayName</key>

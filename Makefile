@@ -17,8 +17,9 @@ install: build
 
 app: build
 	rm -rf .build/OpenSkydive.app
-	mkdir -p .build/OpenSkydive.app/Contents/MacOS
+	mkdir -p .build/OpenSkydive.app/Contents/MacOS .build/OpenSkydive.app/Contents/Resources
 	cp App/Info.plist .build/OpenSkydive.app/Contents/Info.plist
+	cp App/AppIcon.icns .build/OpenSkydive.app/Contents/Resources/AppIcon.icns
 	cp .build/release/openskydive .build/OpenSkydive.app/Contents/MacOS/openskydive
 	codesign --force --sign "$(if $(SIGN),$(SIGN),-)" --identifier dev.openskydive.app .build/OpenSkydive.app
 	@echo "Built .build/OpenSkydive.app"

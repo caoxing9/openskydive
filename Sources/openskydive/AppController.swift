@@ -21,11 +21,10 @@ final class AppController: NSObject, NSTextFieldDelegate {
         hud.onSubmit = { [weak self] text in self?.session?.send(text: text) }
         hud.onClose = { [weak self] in self?.stopSession() }
 
-        if !AX.isTrusted {
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
+        Onboarding.shared.onDone = {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Onboarding.shared.close() }
         }
-        if !Screen.canCapture { _ = CGRequestScreenCaptureAccess() }
+        Onboarding.shared.showIfNeeded()
     }
 
     private func setIcon(live: Bool) {
@@ -211,26 +210,17 @@ final class AppController: NSObject, NSTextFieldDelegate {
     }
 
     @objc private func showPermissions() {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "Permissions"
-        alert.informativeText = """
-            Accessibility: \(AX.isTrusted ? "granted" : "missing (required)")
-            Screen Recording: \(Screen.canCapture ? "granted" : "missing (required for live sessions)")
+        Onboarding.shared.show()
+    }
 
-            Allow OpenSkydive in System Settings → Privacy & Security, then quit and reopen it.
-            """
-        alert.addButton(withTitle: "Open Accessibility Settings")
-        alert.addButton(withTitle: "Open Screen Recording Settings")
-        alert.addButton(withTitle: "Close")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-        case .alertSecondButtonReturn:
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-        default:
-            break
-        }
+    /// macOS applies Screen Recording only to a fresh process.
+    private func relaunch() {
+        let path = Bundle.main.bundlePath
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/bin/sh")
+        task.arguments = ["-c", "sleep 0.5; /usr/bin/open -n \"\(path)\""]
+        try? task.run()
+        quit()
     }
 
     @objc private func quit() {
