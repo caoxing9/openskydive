@@ -25,6 +25,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private var captionFade: DispatchWorkItem?
     private var hideWork: DispatchWorkItem?
     private var follow: Timer?
+    private var typing: Timer?
     /// Working: the stop button sits beside the mic.
     private var busy = false
     private var modelLine = ""
@@ -163,6 +164,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
         // The small pill under the capsule.
         let captionPanel = HUD.panel(NSSize(width: 200, height: 32))
         captionPanel.ignoresMouseEvents = true
+        // The window's own shadow drew a dark band round every bubble.
+        captionPanel.hasShadow = false
         caption.font = .systemFont(ofSize: 14, weight: .semibold)
         caption.alignment = .center
         caption.maximumNumberOfLines = 2
@@ -180,13 +183,18 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private func relayout(force: Bool = false) {
         guard let pill, let glassView, let closeButton else { return }
         let font = field.font ?? .systemFont(ofSize: 15)
-        let text = field.stringValue.isEmpty ? (field.placeholderString ?? "") : field.stringValue
+        // The editor's text includes what an input method is still composing.
+        let typed = (field.currentEditor() as? NSTextView)?.string ?? field.stringValue
+        let text = typed.isEmpty ? (field.placeholderString ?? "") : typed
         let textWidth = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 8
         let chrome: CGFloat = 18 + (busy ? 80 : 48)
         let width = min(maxWidth, max(minWidth, textWidth + chrome))
         let fieldWidth = width - chrome
         let lines = textWidth > fieldWidth
-            ? ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: fieldWidth, height: 1000)).height ?? 20) : 20
+            ? ceil((text as NSString).boundingRect(
+                with: NSSize(width: fieldWidth - 4, height: 1000), options: [.usesLineFragmentOrigin, .usesFontLeading],
+                attributes: [.font: font]).height) + 2
+            : 20
         let fieldHeight = min(lines, 20 * 5)
         let height = max(36, fieldHeight + 16)
         guard force || width != capsule.width || height != capsule.height else { return }
@@ -284,6 +292,11 @@ final class HUD: NSObject, NSTextFieldDelegate {
         // Two displays: the capsule goes with the pointer to the other one.
         follow?.invalidate()
         follow = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.followMouse() }
+        typing?.invalidate()
+        typing = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
+            guard let self, self.field.currentEditor() != nil else { return }
+            self.relayout()
+        }
         modelLine = ""
         field.stringValue = ""
         field.placeholderString = L("Connecting…", "连接中…")
@@ -398,10 +411,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
             body.layer?.cornerRadius = min(size.height / 2, 24)
             body.layer?.borderColor = NSColor.black.withAlphaComponent(0.06).cgColor
             body.layer?.borderWidth = 0.5
-            body.shadow = NSShadow()
             body.layer?.shadowColor = NSColor.black.cgColor
-            body.layer?.shadowOpacity = 0.18
-            body.layer?.shadowRadius = 8
+            body.layer?.shadowOpacity = 0.12
+            body.layer?.shadowRadius = 6
             body.layer?.shadowOffset = CGSize(width: 0, height: -2)
             label.frame = NSRect(x: padX, y: padY, width: size.width - padX * 2, height: textHeight)
             body.addSubview(label)
@@ -474,6 +486,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let work = DispatchWorkItem { [weak self] in
             self?.follow?.invalidate()
             self?.follow = nil
+            self?.typing?.invalidate()
+            self?.typing = nil
             self?.pill?.orderOut(nil)
             self?.captionPanel?.orderOut(nil)
         }
