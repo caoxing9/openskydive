@@ -62,25 +62,47 @@
   .stage { position: relative; margin: 34px auto 10px; aspect-ratio: 16 / 10; max-width: 1000px; border-radius: 18px; overflow: hidden;
     background: radial-gradient(90% 90% at 70% 20%, #3b4a8a, #1d2550 45%, #0b1030); box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px #262f5c; user-select: none; }
   .menubar { position: absolute; inset: 0 0 auto 0; height: 3.2%; min-height: 18px; background: rgba(10,12,30,.45); backdrop-filter: blur(10px); }
-  .app { position: absolute; left: 9%; top: 15%; width: 82%; height: 76%; border-radius: 12px; background: #f6f7fb; color: #1d2133;
-    box-shadow: 0 20px 50px rgba(0,0,0,.45); display: grid; grid-template-columns: 30% 70%; overflow: hidden; font-size: clamp(9px, 1.25vw, 14px); }
-  .side { background: #eceef6; border-right: 1px solid #dde0ec; padding: 4.5% 4%; }
-  .dots { display: flex; gap: 6px; margin-bottom: 9%; } .dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+  /* A team chat app in the familiar layout: a dark sidebar of channels and people, a top search, a message list, a composer. */
+  .app { position: absolute; left: 9%; top: 19.5%; width: 82%; height: 72%; border-radius: 12px; background: #fff; color: #1d1c1d;
+    box-shadow: 0 20px 50px rgba(0,0,0,.45); display: grid; grid-template-columns: 27% 73%; grid-template-rows: 9% 91%; overflow: hidden;
+    font: clamp(8px, 1.15vw, 13.5px)/1.35 -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", sans-serif; }
+  .top { grid-column: 1 / 3; background: #3f0e40; display: flex; align-items: center; padding: 0 1.6%; position: relative; }
+  .dots { display: flex; gap: 6px; } .dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
   .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
-  .search { background: #fff; border: 1px solid #d6d9e6; border-radius: 8px; padding: 5% 6%; color: #8b90a8; margin-bottom: 7%; transition: box-shadow .2s; }
-  .search.on { box-shadow: 0 0 0 2px #7aa7ff; color: #1d2133; }
-  .chat { display: flex; align-items: center; gap: 8px; padding: 5% 4%; border-radius: 8px; }
-  .chat.sel { background: #dfe4ff; }
-  .chat b { display: block; font-weight: 600; } .chat span { color: #7d8297; font-size: .9em; }
-  .av { width: 2.3em; height: 2.3em; border-radius: 50%; flex: none; background: linear-gradient(135deg, #ffb36b, #ff6fae); }
-  .av.b { background: linear-gradient(135deg, #6bd1ff, #7a6bff); } .av.c { background: linear-gradient(135deg, #7be0a6, #2fb6a0); }
-  .main { display: flex; flex-direction: column; }
-  .title { padding: 3.2% 4%; border-bottom: 1px solid #e3e5ee; font-weight: 600; min-height: 3.2em; }
-  .msgs { flex: 1; padding: 4%; display: flex; flex-direction: column; gap: 10px; justify-content: flex-end; }
-  .msg { align-self: flex-start; background: #fff; border: 1px solid #e3e5ee; padding: 7px 12px; border-radius: 14px; max-width: 70%; }
-  .msg.me { align-self: flex-end; background: #4f7cff; border-color: #4f7cff; color: #fff; animation: pop .25s ease-out; }
-  .compose { margin: 0 4% 4%; background: #fff; border: 1px solid #d6d9e6; border-radius: 10px; padding: 2.6% 3%; color: #8b90a8; min-height: 2.6em; }
-  .compose.on { box-shadow: 0 0 0 2px #7aa7ff; color: #1d2133; }
+  .search { position: absolute; left: 50%; transform: translateX(-50%); width: 46%; height: 62%; display: flex; align-items: center; gap: .5em;
+    background: rgba(255,255,255,.2); border-radius: 6px; padding: 0 1.2%; color: rgba(255,255,255,.8); transition: background .2s, box-shadow .2s; }
+  .search::before { content: ""; width: .8em; height: .8em; border: 1.6px solid currentColor; border-radius: 50%; flex: none; opacity: .8; }
+  .search.on { background: #fff; color: #1d1c1d; box-shadow: 0 0 0 2px #1d9bd1; }
+  .side { background: #3f0e40; color: rgba(255,255,255,.72); padding: 4% 0; border-top: 1px solid rgba(255,255,255,.1); overflow: hidden; }
+  .ws { color: #fff; font-weight: 800; font-size: 1.12em; padding: 0 8% 6%; display: flex; align-items: center; gap: .4em; }
+  .ws::after { content: "⌄"; font-weight: 400; opacity: .7; font-size: .9em; margin-top: -.4em; }
+  .sec { padding: 4% 8% 2%; font-size: .92em; opacity: .85; }
+  .chan, .chat { display: flex; align-items: center; gap: .55em; padding: 1.6% 8%; margin: 0 4%; border-radius: 6px; white-space: nowrap; }
+  .chan i { font-style: normal; width: 1.1em; text-align: center; opacity: .8; }
+  .chan.bold, .chat.bold { color: #fff; font-weight: 700; }
+  .chat.sel, .chan.sel { background: #1164a3; color: #fff; }
+  .chat .av { width: 1.9em; height: 1.9em; border-radius: 4px; position: relative; font-size: .7em; }
+  .chat .av::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: .45em; height: .45em; border-radius: 50%; background: #2bac76; border: 2px solid #3f0e40; }
+  .chat.sel .av::after { border-color: #1164a3; }
+  .av { flex: none; border-radius: 6px; background: linear-gradient(135deg, #ffb36b, #e8618c); color: #fff; display: grid; place-items: center; font-weight: 700; font-size: .78em; }
+  .av.b { background: linear-gradient(135deg, #4a9fd8, #3b5bdb); } .av.c { background: linear-gradient(135deg, #5fc79a, #1f8a70); } .av.me { background: linear-gradient(135deg, #b07ad8, #6b46c1); }
+  .main { display: flex; flex-direction: column; min-width: 0; border-top: 1px solid #e8e8e8; }
+  .title { padding: 0 3%; height: 11%; min-height: 2.6em; display: flex; align-items: center; gap: .5em; border-bottom: 1px solid #e8e8e8; font-weight: 800; font-size: 1.08em; }
+  .title .av { width: 1.5em; height: 1.5em; font-size: .7em; }
+  .msgs { flex: 1; padding: 2% 3%; display: flex; flex-direction: column; gap: 4%; justify-content: flex-end; overflow: hidden; }
+  .msg { display: flex; gap: .75em; align-items: flex-start; }
+  .msg .av { width: 2.4em; height: 2.4em; font-size: .9em; }
+  .msg .who b { font-weight: 800; } .msg .who small { color: #616061; font-size: .8em; margin-left: .5em; }
+  .msg .body { margin-top: .1em; }
+  .msg.me { animation: pop .25s ease-out; }
+  .compose { margin: 0 3% 3%; border: 1px solid #bbbabb; border-radius: 8px; color: #868686; display: flex; flex-direction: column; transition: box-shadow .2s, border-color .2s; }
+  .compose .bar { display: flex; gap: 1em; padding: .45em .8em; background: #f8f8f8; border-radius: 8px 8px 0 0; color: #9a9a9a; font-weight: 700; font-size: .85em; }
+  .compose .field { padding: .6em .8em; min-height: 2.2em; }
+  .compose .foot { display: flex; justify-content: flex-end; padding: 0 .6em .45em; }
+  .compose .send { width: 1.9em; height: 1.5em; border-radius: 4px; background: #e8e8e8; display: grid; place-items: center; }
+  .compose .send svg { width: .9em; fill: #9a9a9a; }
+  .compose.on { border-color: #1d9bd1; box-shadow: 0 0 0 1px #1d9bd1; color: #1d1c1d; }
+  .compose.on .send { background: #007a5a; } .compose.on .send svg { fill: #fff; }
   @keyframes pop { from { transform: scale(.9); opacity: 0; } }
 
   .capsule { position: absolute; left: 50%; top: 5.5%; transform: translateX(-50%); width: 40%; min-width: 220px; height: 7%; min-height: 30px;
@@ -106,7 +128,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes draw { 0% { stroke-dashoffset: 200; } 55%, 85% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -200; } }
 
-  .replies { position: absolute; left: 30%; top: 21%; display: flex; flex-direction: column; gap: 8px; z-index: 5; }
+  .replies { position: absolute; left: 30%; top: 13.2%; display: flex; flex-direction: column; gap: 8px; z-index: 5; }
   .reply { background: #fff; color: #111; padding: .5em 1em; border-radius: 999px; box-shadow: 0 6px 18px rgba(0,0,0,.18); font-size: clamp(10px, 1.3vw, 15px); animation: pop .25s ease-out; }
 
   .pointer { position: absolute; width: 2.4%; min-width: 16px; left: 50%; top: 18%; opacity: 0; transition: left .65s cubic-bezier(.45,0,.25,1), top .65s cubic-bezier(.45,0,.25,1), opacity .25s; z-index: 6;
@@ -170,17 +192,25 @@
   <div class="stage" id="stage" aria-label="Demo">
     <div class="menubar"></div>
     <div class="app">
+      <div class="top"><div class="dots"><i></i><i></i><i></i></div>
+        <div class="search" id="search"><span data-en>Search Acme</span><span data-zh>搜索 Acme</span></div></div>
       <div class="side">
-        <div class="dots"><i></i><i></i><i></i></div>
-        <div class="search" id="search"><span data-en>Search</span><span data-zh>搜索</span></div>
-        <div class="chat" id="c-alice"><div class="av"></div><div><b>Alice</b><span data-en>See you at 3</span><span data-zh>三点见</span></div></div>
-        <div class="chat" id="c-boris"><div class="av b"></div><div><b>Boris</b><span data-en>The build is green</span><span data-zh>构建过了</span></div></div>
-        <div class="chat" id="c-team"><div class="av c"></div><div><b>Team</b><span data-en>Standup notes</span><span data-zh>站会记录</span></div></div>
+        <div class="ws">Acme</div>
+        <div class="sec"><span data-en>▾ Channels</span><span data-zh>▾ 频道</span></div>
+        <div class="chan bold"><i>#</i>general</div>
+        <div class="chan"><i>#</i>design</div>
+        <div class="chan bold"><i>#</i>releases</div>
+        <div class="sec"><span data-en>▾ Direct messages</span><span data-zh>▾ 私信</span></div>
+        <div class="chat bold" id="c-alice"><div class="av">A</div>Alice Chen</div>
+        <div class="chat" id="c-boris"><div class="av b">B</div>Boris Ivanov</div>
+        <div class="chat" id="c-team"><div class="av c">P</div>Priya Shah</div>
       </div>
       <div class="main">
-        <div class="title" id="title">&nbsp;</div>
+        <div class="title" id="title"><i>#</i>&nbsp;general</div>
         <div class="msgs" id="msgs"></div>
-        <div class="compose" id="compose"><span data-en>Message</span><span data-zh>发消息</span></div>
+        <div class="compose" id="compose"><div class="bar"><span>B</span><i>I</i><s>S</s><span>🔗</span><span>≡</span></div>
+          <div class="field" id="field"></div>
+          <div class="foot"><div class="send"><svg viewBox="0 0 16 16"><path d="M1.5 1.8 15 8 1.5 14.2 3 8.6l7-.6-7-.6z"/></svg></div></div></div>
       </div>
     </div>
 
@@ -296,6 +326,16 @@ make install       # ~/.local/bin/openskydive (MCP server)</pre>
     for (const ch of text) { if (me !== token) return; el.textContent += ch; await sleep(70); }
   }
 
+  const msg = (av, cls, name, time, text, me) =>
+    `<div class="msg${me ? ' me' : ''}"><div class="av ${cls}">${av}</div><div><div class="who"><b>${name}</b><small>${time}</small></div><div class="body">${text}</div></div></div>`;
+  const placeholder = (to) => t(`Message ${to}`, `发消息给 ${to}`);
+  function general() {
+    $('title').innerHTML = '<i style="font-style:normal">#</i>&nbsp;general';
+    $('msgs').innerHTML = msg('A', '', 'Alice Chen', '10:02', t('Design review moved to 3pm 📅', '设计评审改到下午三点 📅'))
+      + msg('P', 'c', 'Priya Shah', '10:15', t('Release notes are in #releases', '发布说明在 #releases'));
+    $('field').textContent = placeholder('#general');
+  }
+
   async function run() {
     const me = ++token;
     const ok = () => me === token;
@@ -303,14 +343,13 @@ make install       # ~/.local/bin/openskydive (MCP server)</pre>
     $('typed').className = 'text ph'; $('typed').innerHTML = t('Control computer', '控制电脑');
     $('capsule').classList.remove('busy'); status(null); $('replies').innerHTML = '';
     pointer.classList.remove('on'); pointer.style.left = '50%'; pointer.style.top = '18%';
-    $('search').className = 'search'; $('search').innerHTML = t('Search', '搜索');
-    $('compose').className = 'compose'; $('compose').innerHTML = t('Message', '发消息');
-    $('msgs').innerHTML = ''; $('title').innerHTML = '&nbsp;';
+    $('search').className = 'search'; $('search').textContent = t('Search Acme', '搜索 Acme');
+    $('compose').className = 'compose'; general();
     document.querySelectorAll('.chat').forEach(c => c.classList.remove('sel'));
     await sleep(900); if (!ok()) return;
 
     // The person asks.
-    const ask = t('Message Boris “hi” in Chat', '在聊天里给 Boris 发“你好”');
+    const ask = t('Message Boris “hi” in Acme', '在 Acme 里给 Boris 发“你好”');
     $('typed').className = 'text'; $('typed').textContent = '';
     for (const ch of ask) { if (!ok()) return; $('typed').textContent += ch; await sleep(55); }
     $('typed').insertAdjacentHTML('beforeend', '<span class="caret"></span>');
@@ -320,19 +359,20 @@ make install       # ~/.local/bin/openskydive (MCP server)</pre>
 
     // It works, one step at a time.
     $('capsule').classList.add('busy');
-    status(t('Opening Chat', '打开 聊天')); await sleep(800); if (!ok()) return;
+    status(t('Opening Acme', '打开 Acme')); await sleep(800); if (!ok()) return;
     status(t('Clicking Search', '点击 搜索')); await glide($('search'), .3, .5); if (!ok()) return; ripple(); $('search').classList.add('on'); $('search').textContent = '';
     status(t('Typing “Boris”', '输入“Boris”')); await typeInto($('search'), 'Boris', me); await sleep(300); if (!ok()) return;
     status(t('Clicking Boris', '点击 Boris')); await glide($('c-boris'), .4, .5); if (!ok()) return; ripple();
-    $('c-boris').classList.add('sel'); $('title').textContent = 'Boris';
-    $('msgs').innerHTML = `<div class="msg">${t('The build is green', '构建过了')}</div>`;
-    $('search').className = 'search'; $('search').innerHTML = t('Search', '搜索');
+    $('c-boris').classList.add('sel'); $('title').innerHTML = '<div class="av b">B</div>Boris Ivanov';
+    $('msgs').innerHTML = msg('B', 'b', 'Boris Ivanov', '9:41', t('The build is green ✅', '构建过了 ✅'));
+    $('field').textContent = placeholder('Boris Ivanov');
+    $('search').className = 'search'; $('search').textContent = t('Search Acme', '搜索 Acme');
     await sleep(350); if (!ok()) return;
-    status(t('Clicking Message', '点击 发消息')); await glide($('compose'), .25, .5); if (!ok()) return; ripple();
-    status(t('Typing “hi”', '输入“你好”')); await typeInto($('compose'), t('hi', '你好'), me); await sleep(300); if (!ok()) return;
+    status(t('Clicking the message box', '点击 输入框')); await glide($('compose'), .25, .5); if (!ok()) return; ripple();
+    status(t('Typing “hi”', '输入“你好”')); $('compose').classList.add('on'); await typeInto($('field'), t('hi', '你好'), me); await sleep(300); if (!ok()) return;
     status(t('Pressing return', '按 return')); await sleep(500); if (!ok()) return;
-    $('msgs').insertAdjacentHTML('beforeend', `<div class="msg me">${t('hi', '你好')}</div>`);
-    $('compose').className = 'compose'; $('compose').innerHTML = t('Message', '发消息');
+    $('msgs').insertAdjacentHTML('beforeend', msg('Y', 'me', t('You', '你'), '9:42', t('hi', '你好'), true));
+    $('compose').className = 'compose'; $('field').textContent = placeholder('Boris Ivanov');
     await sleep(500); if (!ok()) return;
 
     // Done: the reply, the status line goes.
