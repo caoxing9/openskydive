@@ -6,14 +6,20 @@ import Foundation
 /// Mic audio leaves as little-endian 16-bit mono PCM at the model's rate;
 /// the model's PCM is played as it streams in and dropped on barge-in.
 final class AudioIO {
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
+    private var engine = AVAudioEngine()
+    private var player = AVAudioPlayerNode()
     private let playFormat: AVAudioFormat
     private let micFormat: AVAudioFormat
     private var converter: AVAudioConverter?
     private let onChunk: (Data) -> Void
     private(set) var running = false
     var muted = false
+    /// Without echo cancellation the mic would hear the model's own voice
+    /// and cut it off: then it is half-duplex, deaf while the model speaks.
+    private var echoCancelled = true
+    private var queued = 0
+    private var quietUntil = Date.distantPast
+    private let counter = NSLock()
 
     init(inputRate: Double, outputRate: Double, onChunk: @escaping (Data) -> Void) {
         playFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: outputRate, channels: 1, interleaved: false)!
@@ -30,19 +36,34 @@ final class AudioIO {
         }
     }
 
+    /// With echo cancellation when the audio devices allow it; some setups
+    /// (input and output on different devices) refuse it, and then a plain
+    /// mic is used.
     func start() throws {
         guard !running else { return }
-        let input = engine.inputNode
         do {
-            try input.setVoiceProcessingEnabled(true)
+            try start(voiceProcessing: true)
         } catch {
-            warn("voice processing unavailable: \(error.localizedDescription)")
+            warn("echo cancellation unavailable (\(error.localizedDescription)); using the plain microphone")
+            engine.stop()
+            engine = AVAudioEngine()
+            player = AVAudioPlayerNode()
+            echoCancelled = false
+            try start(voiceProcessing: false)
+        }
+        running = true
+    }
+
+    private func start(voiceProcessing: Bool) throws {
+        let input = engine.inputNode
+        if voiceProcessing {
+            try input.setVoiceProcessingEnabled(true)
         }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: playFormat)
 
         let inFormat = input.outputFormat(forBus: 0)
-        guard let converter = AVAudioConverter(from: inFormat, to: micFormat) else {
+        guard inFormat.sampleRate > 0, let converter = AVAudioConverter(from: inFormat, to: micFormat) else {
             throw ToolError("Could not set up the microphone.")
         }
         self.converter = converter
@@ -50,13 +71,24 @@ final class AudioIO {
             self?.convert(buffer)
         }
         engine.prepare()
-        try engine.start()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            if voiceProcessing { try? input.setVoiceProcessingEnabled(false) }
+            throw error
+        }
         player.play()
-        running = true
     }
 
     private func convert(_ buffer: AVAudioPCMBuffer) {
         guard let converter else { return }
+        if !echoCancelled {
+            counter.lock()
+            let speaking = queued > 0 || Date() < quietUntil
+            counter.unlock()
+            if speaking { return }
+        }
         let ratio = micFormat.sampleRate / buffer.format.sampleRate
         let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
         guard let out = AVAudioPCMBuffer(pcmFormat: micFormat, frameCapacity: capacity) else { return }
@@ -87,7 +119,16 @@ final class AudioIO {
             let samples = raw.bindMemory(to: Int16.self)
             for i in 0..<frames { out[i] = Float(Int16(littleEndian: samples[i])) / 32768 }
         }
-        player.scheduleBuffer(buffer)
+        counter.lock()
+        queued += 1
+        counter.unlock()
+        player.scheduleBuffer(buffer) { [weak self] in
+            guard let self else { return }
+            self.counter.lock()
+            self.queued = max(0, self.queued - 1)
+            if self.queued == 0 { self.quietUntil = Date().addingTimeInterval(0.4) }
+            self.counter.unlock()
+        }
         if !player.isPlaying { player.play() }
     }
 
@@ -95,6 +136,9 @@ final class AudioIO {
     func flush() {
         guard running else { return }
         player.stop()
+        counter.lock()
+        queued = 0
+        counter.unlock()
         player.play()
     }
 
