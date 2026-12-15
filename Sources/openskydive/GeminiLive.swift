@@ -39,7 +39,10 @@ final class GeminiLive: RealtimeProvider {
         let generation: JSON = [
             "responseModalities": ["AUDIO"],
             "mediaResolution": "MEDIA_RESOLUTION_MEDIUM",
-            "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": "Kore"]]],
+            "speechConfig": [
+                "voiceConfig": ["prebuiltVoiceConfig": ["voiceName": "Kore"]],
+                "languageCode": Settings.speechLocale.identifier.hasPrefix("zh") ? "cmn-CN" : "en-US",
+            ],
         ]
         var body: JSON = [
             "model": model.hasPrefix("models/") ? model : "models/\(model)",
