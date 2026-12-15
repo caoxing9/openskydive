@@ -15,19 +15,22 @@ Claude Code, Codex, Gemini CLI, Cursor and any other agent see and drive your Ma
 
 English · [简体中文](README.zh-CN.md)
 
-<img src="docs/capsule.png" width="520" alt="The OpenSkydive capsule at the top of the screen">
+<a href="https://caoxing9.github.io/openskydive/"><img src="docs/demo.png" width="760" alt="OpenSkydive messaging Boris in a chat app: the capsule, the status line, its own pointer — and your mouse untouched"></a>
+
+**[Watch the live demo →](https://caoxing9.github.io/openskydive/)**
 
 </div>
 
 Press **⌃⌥Space**, say *"arrange my desktop icons into a heart"* or *"message Boris on Feishu: see you at 3"*,
-and the real pointer glides across your screen doing it while the model talks back. Press **Esc** and you have the screen back.
+and a pointer of its own glides across your screen doing it while the model talks back — your mouse stays where you left it. Press **Esc** and you have the screen back.
 
 ## Why OpenSkydive
 
 - **Bring your own model.** Gemini Live or OpenAI Realtime with your own key, or fully local with Ollama / LM Studio. No subscription lock-in, no cloud of ours — there is none.
 - **Every agent, not one app.** The same engine is an MCP server: Claude Code, Codex, Gemini CLI, Cursor, Aries and any MCP client get `observe`, `act`, `click`, `type`… on your Mac.
 - **Fast.** Reads the macOS Accessibility tree in tens of milliseconds and aims at names (`"Save"`, `button:Send`) instead of guessing pixels; runs many steps per round trip; waits for the UI to settle instead of sleeping.
-- **You can watch it.** It moves your real pointer to each target and clicks the way you would, opens apps from the Dock or Spotlight, and stops the moment you press Esc.
+- **It doesn't take your mouse.** Its own arrow glides to each target; clicks press the control through Accessibility or go straight to the app's window, and desktop icons are placed by Finder. Only the Dock, the menu bar and open menus borrow the real pointer, for an instant.
+- **You can watch it.** A status line under the capsule names each step (*"Opening Feishu"*, *"Typing “hi”"*), with Aries's magic circle turning while it thinks; every click ripples. Esc stops it at the next step.
 - **Native and small.** One Swift binary, no Electron, no Python, no browser. MIT licensed.
 
 |  | OpenSkydive | OpenAI Skydive | Screenshot-loop computer use |
@@ -119,7 +122,7 @@ Targets: `"e12"` (an id from the latest observe), `"Save"` (visible text), `"but
  Claude Code · Codex · Cursor ──MCP (stdio)──▶ OpenSkydive engine
                                               ├─ Accessibility tree → outline with ids
                                               ├─ ScreenCaptureKit → screenshots, change detection
-                                              └─ CGEvent → real pointer, clicks, keys
+                                              └─ AX press · events to the app's window · keys
 ```
 
 - **Accessibility first, pixels second.** `observe` turns the AX tree into a compact outline; models aim at ids and names. Screenshots cover canvases, images and apps that expose nothing.
@@ -139,7 +142,9 @@ Pick **Model → Local Model** in the menu bar. Apple's on-device speech recogni
 ## Options
 
 - `--no-overlay` / `OPENSKYDIVE_OVERLAY=0` — no click ripples.
+- `OPENSKYDIVE_POINTER=real` — drive the real pointer instead of its own (as before).
 - `OPENSKYDIVE_GLIDE=0` — jump instead of gliding the pointer (faster, less watchable).
+- `OPENSKYDIVE_PREVIEW_REPLIES="a|b"` — show the capsule, status line and replies without a session, to look at the UI.
 - `OPENSKYDIVE_MAX_EDGE` — screenshot size (default 1280).
 - `openskydive probe <gemini|openai|local> "text"` — one round with a provider, to check a key.
 - `openskydive setup-preview <dir> [en|zh]` — renders the setup guide to PNGs.
