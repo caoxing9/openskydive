@@ -157,9 +157,11 @@ enum LiveBrief {
         """
 
     static let listening = """
-        The microphone also hears the room. Act only on a clear request addressed to you. If what you heard \
-        is a fragment, noise, or doesn't make sense as a request, don't touch the screen: ask briefly what \
-        they want, or stay quiet.
+        The microphone also hears the room, and the person often talks to someone else or to themselves. \
+        Respond only to a request for you to do something on this Mac, or a question put to you. To \
+        anything else (chat, remarks, thanks, "没毛病", "OK", fragments, noise) say nothing at all: no \
+        reply, no acknowledgement, no offer of help. A greeting gets one word ("在"/"Here"), never \
+        "请问有什么可以帮您". Never touch the screen for something that wasn't a clear request.
         """
 
     /// The MCP tools minus the ones that make no sense live.
