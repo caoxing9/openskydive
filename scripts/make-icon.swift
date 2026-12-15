@@ -1,5 +1,5 @@
 // Renders App/AppIcon.icns in Aries's look (its icon's night tile and neon):
-// Aries's magic circle taking aim, a bright point at its heart. Run: swift scripts/make-icon.swift
+// only Aries's eight-pointed star, in one neon line. Run: swift scripts/make-icon.swift
 import AppKit
 
 func render(_ size: CGFloat) -> NSBitmapImageRep {
@@ -44,46 +44,26 @@ func render(_ size: CGFloat) -> NSBitmapImageRep {
     let pinkGlow = NSColor(srgbRed: 1.00, green: 0.31, blue: 0.78, alpha: 0.9).cgColor
     let brand = CGGradient(colorsSpace: space, colors: colors, locations: [0, 0.55, 1])!
 
-    // Aries's magic circle, alone and centred: two rings and the {8/3} star,
-    // four short marks round it at the compass points (it takes aim), and a
-    // bright point at its heart, where it acts.
-    let c = CGPoint(x: 512, y: 512), r: CGFloat = 250
-    let lines = CGMutablePath()
-    lines.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-    lines.addEllipse(in: CGRect(x: c.x - r * 0.88, y: c.y - r * 0.88, width: r * 1.76, height: r * 1.76))
-    let sr = r * 0.78
+    // Only Aries's star, the {8/3} at the heart of its circle: one neon line.
+    let c = CGPoint(x: 512, y: 512), sr: CGFloat = 270
+    let star = CGMutablePath()
     for i in 0...8 {
         let a = (90 - CGFloat((i * 3) % 8) * 45) * .pi / 180
         let q = CGPoint(x: c.x + cos(a) * sr, y: c.y + sin(a) * sr)
-        if i == 0 { lines.move(to: q) } else { lines.addLine(to: q) }
+        if i == 0 { star.move(to: q) } else { star.addLine(to: q) }
     }
-    for k in 0..<4 {
-        let a = CGFloat(k) * .pi / 2
-        lines.move(to: CGPoint(x: c.x + cos(a) * (r + 34), y: c.y + sin(a) * (r + 34)))
-        lines.addLine(to: CGPoint(x: c.x + cos(a) * (r + 86), y: c.y + sin(a) * (r + 86)))
-    }
-    let stroke = lines.copy(strokingWithWidth: 16, lineCap: .round, lineJoin: .round, miterLimit: 2)
+    let stroke = star.copy(strokingWithWidth: 30, lineCap: .round, lineJoin: .round, miterLimit: 2)
     ctx.saveGState()
-    ctx.setShadow(offset: .zero, blur: 50, color: pinkGlow)
+    ctx.setShadow(offset: .zero, blur: 60, color: pinkGlow)
     ctx.addPath(stroke)
-    ctx.setFillColor(NSColor.white.withAlphaComponent(0.55).cgColor)
+    ctx.setFillColor(NSColor.white.withAlphaComponent(0.5).cgColor)
     ctx.fillPath()
     ctx.restoreGState()
     ctx.saveGState()
     ctx.addPath(stroke)
     ctx.clip()
-    ctx.drawLinearGradient(brand, start: CGPoint(x: c.x - r, y: c.y + r), end: CGPoint(x: c.x + r, y: c.y - r), options: [])
+    ctx.drawLinearGradient(brand, start: CGPoint(x: c.x - sr, y: c.y + sr), end: CGPoint(x: c.x + sr, y: c.y - sr), options: [])
     ctx.restoreGState()
-
-    // The point at the heart: white, with a neon bloom.
-    let bloom = CGGradient(colorsSpace: space, colors: [
-        NSColor(srgbRed: 1, green: 0.55, blue: 0.85, alpha: 0.9).cgColor,
-        NSColor(srgbRed: 1, green: 0.31, blue: 0.78, alpha: 0).cgColor,
-    ] as CFArray, locations: [0, 1])!
-    ctx.drawRadialGradient(bloom, startCenter: c, startRadius: 0, endCenter: c, endRadius: 95, options: [])
-    ctx.addEllipse(in: CGRect(x: c.x - 26, y: c.y - 26, width: 52, height: 52))
-    ctx.setFillColor(NSColor.white.cgColor)
-    ctx.fillPath()
 
     NSGraphicsContext.restoreGraphicsState()
     return rep
