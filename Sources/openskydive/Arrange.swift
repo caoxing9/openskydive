@@ -47,6 +47,12 @@ extension Toolbox {
             let best = free.min { hypot(spots[$0].x - item.point.x, spots[$0].y - item.point.y)
                 < hypot(spots[$1].x - item.point.x, spots[$1].y - item.point.y) }!
             free.removeAll { $0 == best }
+            // Desktop icons: Finder puts them there itself, and the agent's
+            // pointer carries each one over, so the person's mouse stays put.
+            if args["items"] == nil, Input.ownPointer, Toolbox.place(item.label, from: item.point, at: spots[best]) {
+                moved += 1
+                continue
+            }
             // Not the middle: video icons show a play button there that eats the press.
             let grab = CGVector(dx: -14, dy: -14)
             Input.drag(from: CGPoint(x: item.point.x + grab.dx, y: item.point.y + grab.dy),
@@ -55,6 +61,25 @@ extension Toolbox {
             usleep(120_000)
         }
         return "arranged \(moved) \(args["items"] == nil ? "desktop icons" : "items") into a \(shape)"
+    }
+
+    /// Moves a desktop icon by asking Finder (its centre, in screen points),
+    /// with the agent's pointer going to it and over to where it lands.
+    /// False when Finder won't (no Automation permission): drag it instead.
+    static func place(_ name: String, from: CGPoint, at spot: CGPoint) -> Bool {
+        Overlay.shared.point(from, click: true)
+        let quoted = name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+        let source = "tell application \"Finder\" to set desktop position of item \"\(quoted)\" of desktop to {\(Int(spot.x.rounded())), \(Int(spot.y.rounded()))}"
+        var failure: NSDictionary?
+        let run = { _ = NSAppleScript(source: source)?.executeAndReturnError(&failure) }
+        if Thread.isMainThread { run() } else { DispatchQueue.main.sync(execute: run) }
+        if let failure {
+            warn("Finder couldn't place \(name): \(failure[NSAppleScript.errorMessage] ?? failure)")
+            return false
+        }
+        Overlay.shared.point(spot, click: true)
+        usleep(60_000)
+        return true
     }
 
     static let saved = FileManager.default.homeDirectoryForCurrentUser
@@ -79,6 +104,10 @@ extension Toolbox {
             guard let row = rows.first(where: { $0["name"] as? String == icon.label }),
                 let x = row["x"] as? Double, let y = row["y"] as? Double
             else { continue }
+            if Input.ownPointer, place(icon.label, from: icon.point, at: CGPoint(x: x, y: y)) {
+                moved += 1
+                continue
+            }
             Input.drag(from: CGPoint(x: icon.point.x - 14, y: icon.point.y - 14), to: CGPoint(x: x - 14, y: y - 14), restore: false)
             moved += 1
             usleep(120_000)
