@@ -140,3 +140,8 @@ enum Settings {
         }
     }
 }
+
+/// The interface follows the speech language: Chinese when that is Chinese.
+func L(_ english: String, _ chinese: String) -> String {
+    Settings.speechLocale.identifier.hasPrefix("zh") ? chinese : english
+}

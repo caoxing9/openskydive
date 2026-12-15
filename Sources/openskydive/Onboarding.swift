@@ -55,7 +55,7 @@ final class Onboarding: NSObject {
         root.state = .active
         panel.contentView = root
 
-        let title = NSTextField(labelWithString: "Set up OpenSkydive")
+        let title = NSTextField(labelWithString: L("Set up OpenSkydive", "设置 OpenSkydive"))
         title.font = .systemFont(ofSize: 15, weight: .semibold)
         title.frame = NSRect(x: 20, y: size.height - 52, width: size.width - 40, height: 20)
         root.addSubview(title)
@@ -96,21 +96,21 @@ final class Onboarding: NSObject {
         let ax = AX.isTrusted
         let screen = Screen.canCapture
         let next: Step = !ax ? .accessibility : !screen ? .screen : .done
-        rows[0].stringValue = (ax ? "✓  " : "1  ") + "Accessibility — see and operate apps"
+        rows[0].stringValue = (ax ? "✓  " : "1  ") + L("Accessibility — see and operate apps", "辅助功能 — 看见并操作应用")
         rows[0].textColor = ax ? .systemGreen : .labelColor
-        rows[1].stringValue = (screen ? "✓  " : "2  ") + "Screen Recording — see the screen"
+        rows[1].stringValue = (screen ? "✓  " : "2  ") + L("Screen Recording — see the screen", "屏幕录制 — 看见屏幕")
         rows[1].textColor = screen ? .systemGreen : (ax ? .labelColor : .secondaryLabelColor)
 
         switch next {
         case .accessibility:
-            hint.stringValue = "Switch OpenSkydive on in the Accessibility list, or drag this icon into it."
-            action.title = "Open Accessibility Settings"
+            hint.stringValue = L("Switch OpenSkydive on in the Accessibility list, or drag this icon into it.", "在“辅助功能”列表里打开 OpenSkydive，或把这个图标拖进去。")
+            action.title = L("Open Accessibility Settings", "打开辅助功能设置")
         case .screen:
-            hint.stringValue = "Switch OpenSkydive on in the Screen Recording list, or drag this icon into it. macOS will offer to reopen OpenSkydive; say yes."
-            action.title = "Open Screen Recording Settings"
+            hint.stringValue = L("Switch OpenSkydive on in the Screen Recording list, or drag this icon into it. macOS will offer to reopen OpenSkydive; say yes.", "在“屏幕录制”列表里打开 OpenSkydive，或把这个图标拖进去。macOS 会提示重新打开 OpenSkydive，选是。")
+            action.title = L("Open Screen Recording Settings", "打开屏幕录制设置")
         case .done:
-            hint.stringValue = "All set. Press ⌃⌥Space to start a session."
-            action.title = "Done"
+            hint.stringValue = L("All set. Press ⌃⌥Space to start a session.", "都好了。按 ⌃⌥Space 开始。")
+            action.title = L("Done", "完成")
         }
         if next != step || opened == nil {
             if step == .accessibility && next == .screen { warn("accessibility granted") }

@@ -181,6 +181,7 @@ final class Overlay {
 enum Takeover {
     private static let lock = NSLock()
     private static var flag = false
+    private static var pressedAt = Date.distantPast
     private static var monitor: Any?
 
     static func install() {
@@ -190,6 +191,7 @@ enum Takeover {
                 if event.cgEvent?.getIntegerValueField(.eventSourceUserData) == Input.tag { return }
                 lock.lock()
                 flag = true
+                pressedAt = Date()
                 lock.unlock()
             }
         }
@@ -205,7 +207,8 @@ enum Takeover {
     static func consume() -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        let was = flag
+        // An Esc from long ago (closing a menu before asking) isn't a takeover.
+        let was = flag && Date().timeIntervalSince(pressedAt) < 8
         flag = false
         return was
     }

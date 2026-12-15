@@ -24,8 +24,8 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         edit.addItem(.separator())
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: L("Paste", "粘贴"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: L("Select All", "全选"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
         main.addItem(appMenuItem)
         main.addItem(editItem)
@@ -70,15 +70,15 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
     private func rebuildMenu() {
         let menu = NSMenu()
         let live = session != nil
-        let toggle = NSMenuItem(title: live ? "End Session" : "Start Session", action: #selector(toggleAction), keyEquivalent: " ")
+        let toggle = NSMenuItem(title: live ? L("End Session", "结束会话") : L("Start Session", "开始会话"), action: #selector(toggleAction), keyEquivalent: " ")
         toggle.keyEquivalentModifierMask = [.control, .option]
         toggle.target = self
         menu.addItem(toggle)
         menu.addItem(.separator())
 
-        let providers = NSMenuItem(title: "Model", action: nil, keyEquivalent: "")
+        let providers = NSMenuItem(title: L("Model", "模型"), action: nil, keyEquivalent: "")
         let sub = NSMenu()
-        for (id, title) in [("local", "Local Model (no key)"), ("gemini", "Gemini Live"), ("openai", "OpenAI Realtime")] {
+        for (id, title) in [("local", L("Local Model (no key)", "本地模型（无需密钥）")), ("gemini", "Gemini Live"), ("openai", "OpenAI Realtime")] {
             let entry = NSMenuItem(title: title, action: #selector(pickProvider(_:)), keyEquivalent: "")
             entry.representedObject = id
             entry.target = self
@@ -89,10 +89,10 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         menu.addItem(providers)
 
         if Settings.provider == "local" {
-            let server = NSMenuItem(title: "Set Local Server…", action: #selector(setServer), keyEquivalent: "")
+            let server = NSMenuItem(title: L("Set Local Server…", "设置本地服务器…"), action: #selector(setServer), keyEquivalent: "")
             server.target = self
             menu.addItem(server)
-            let lang = NSMenuItem(title: "Speech Language", action: nil, keyEquivalent: "")
+            let lang = NSMenuItem(title: L("Speech Language", "语言"), action: nil, keyEquivalent: "")
             let langs = NSMenu()
             for (id, title) in [("zh_CN", "中文"), ("en_US", "English")] {
                 let entry = NSMenuItem(title: title, action: #selector(pickLanguage(_:)), keyEquivalent: "")
@@ -104,23 +104,23 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             lang.submenu = langs
             menu.addItem(lang)
         } else {
-            let key = NSMenuItem(title: "Set API Key…", action: #selector(setKey), keyEquivalent: "")
+            let key = NSMenuItem(title: L("Set API Key…", "设置 API 密钥…"), action: #selector(setKey), keyEquivalent: "")
             key.target = self
             menu.addItem(key)
         }
-        let model = NSMenuItem(title: "Set Model Id…", action: #selector(setModel), keyEquivalent: "")
+        let model = NSMenuItem(title: L("Set Model Id…", "设置模型 ID…"), action: #selector(setModel), keyEquivalent: "")
         model.target = self
         menu.addItem(model)
-        let voice = NSMenuItem(title: "Spoken Replies", action: #selector(toggleVoice), keyEquivalent: "")
+        let voice = NSMenuItem(title: L("Spoken Replies", "语音回复"), action: #selector(toggleVoice), keyEquivalent: "")
         voice.target = self
         voice.state = Settings.voice ? .on : .off
         menu.addItem(voice)
         menu.addItem(.separator())
 
-        let perms = NSMenuItem(title: "Permissions…", action: #selector(showPermissions), keyEquivalent: "")
+        let perms = NSMenuItem(title: L("Permissions…", "权限…"), action: #selector(showPermissions), keyEquivalent: "")
         perms.target = self
         menu.addItem(perms)
-        let quit = NSMenuItem(title: "Quit OpenSkydive", action: #selector(quit), keyEquivalent: "q")
+        let quit = NSMenuItem(title: L("Quit OpenSkydive", "退出 OpenSkydive"), action: #selector(quit), keyEquivalent: "q")
         quit.target = self
         menu.addItem(quit)
         item.menu = menu
@@ -187,8 +187,8 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         let name = provider == "openai" ? "OpenAI" : "Gemini"
         KeyPrompt.ask(
             title: "\(name) API key",
-            message: "Kept in your login keychain. Live sessions are billed by \(name) to this key.",
-            placeholder: provider == "openai" ? "sk-…" : "Paste your Gemini API key", secure: true
+            message: L("Kept in your login keychain. Live sessions are billed by \(name) to this key.", "保存在钥匙串里。实时会话由 \(name) 按这个密钥计费。"),
+            placeholder: provider == "openai" ? "sk-…" : L("Paste your Gemini API key", "粘贴 Gemini API 密钥"), secure: true
         ) { value in
             Keychain.set(provider, value)
             warn("\(provider) key \(value.isEmpty ? "cleared" : "saved")")
@@ -200,14 +200,14 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             provider == "openai" ? OpenAIRealtime.defaultModel
             : provider == "local" ? "qwen3-vl:30b" : GeminiLive.defaultModel
         KeyPrompt.ask(
-            title: "Model id", message: "Leave empty for the default (\(fallback)).", placeholder: fallback,
+            title: L("Model id", "模型 ID"), message: L("Leave empty for the default (\(fallback)).", "留空使用默认（\(fallback)）。"), placeholder: fallback,
             value: Settings.model(for: provider) ?? "", secure: false
         ) { value in Settings.setModel(value, for: provider) }
     }
     @objc private func setServer() {
         KeyPrompt.ask(
-            title: "Local model server",
-            message: "Any OpenAI-compatible endpoint. Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1.",
+            title: L("Local model server", "本地模型服务器"),
+            message: L("Any OpenAI-compatible endpoint. Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1.", "任意 OpenAI 兼容地址。Ollama：http://localhost:11434/v1 · LM Studio：http://localhost:1234/v1。"),
             placeholder: "http://localhost:11434/v1", value: Settings.localEndpoint ?? "", secure: false
         ) { value in Settings.localEndpoint = value }
     }

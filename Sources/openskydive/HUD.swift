@@ -53,7 +53,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: 15)
-        field.placeholderString = "Talk or type"
+        field.placeholderString = L("Talk or type", "说话或输入")
         field.delegate = self
         field.target = self
         field.action = #selector(submit)
@@ -109,7 +109,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         place()
         modelLine = ""
         field.stringValue = ""
-        field.placeholderString = "Connecting…"
+        field.placeholderString = L("Connecting…", "连接中…")
         orb.mode = .thinking
         dots.active = false
         pill?.orderFrontRegardless()
@@ -118,17 +118,17 @@ final class HUD: NSObject, NSTextFieldDelegate {
     func state(_ state: LiveSession.State, label: String) {
         switch state {
         case .connecting:
-            field.placeholderString = "Connecting…"
+            field.placeholderString = L("Connecting…", "连接中…")
             orb.mode = .thinking
         case .live:
-            field.placeholderString = "Listening — talk or type"
+            field.placeholderString = L("Listening — talk or type", "在听 — 说话或输入")
             orb.mode = .listening
             dots.active = false
         case .acting:
             orb.mode = .thinking
             dots.active = true
         case .ended:
-            field.placeholderString = "Session ended"
+            field.placeholderString = L("Session ended", "会话已结束")
             orb.mode = .idle
             dots.active = false
         }
@@ -141,7 +141,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
             lastWho = ""
             orb.mode = .listening
             dots.active = false
-            field.placeholderString = "Listening — talk or type"
+            field.placeholderString = L("Listening — talk or type", "在听 — 说话或输入")
             fadeCaption(after: 5)
         case "model":
             if lastWho != "model" { modelLine = "" }

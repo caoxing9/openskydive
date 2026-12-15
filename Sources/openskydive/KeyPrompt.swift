@@ -59,12 +59,12 @@ final class KeyPrompt: NSObject, NSTextFieldDelegate {
         field.delegate = self
         root.addSubview(field)
 
-        let cancel = NSButton(title: "Cancel", target: self, action: #selector(dismiss))
+        let cancel = NSButton(title: L("Cancel", "取消"), target: self, action: #selector(dismiss))
         cancel.bezelStyle = .rounded
         cancel.keyEquivalent = "\u{1b}"
         cancel.frame = NSRect(x: size.width - 200, y: 12, width: 86, height: 30)
         root.addSubview(cancel)
-        let save = NSButton(title: "Save", target: self, action: #selector(saveAction))
+        let save = NSButton(title: L("Save", "保存"), target: self, action: #selector(saveAction))
         save.bezelStyle = .rounded
         save.keyEquivalent = "\r"
         save.frame = NSRect(x: size.width - 108, y: 12, width: 88, height: 30)

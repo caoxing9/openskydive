@@ -86,7 +86,7 @@ final class LiveSession {
             onLine?("error", message)
         case .closed(let reason):
             if state != .ended {
-                onLine?("error", "Session ended" + (reason.map { ": \($0)" } ?? "."))
+                onLine?("error", L("Session ended", "会话已结束") + (reason.map { ": \($0)" } ?? "."))
                 DispatchQueue.main.async { self.stop() }
             }
         }
@@ -95,7 +95,7 @@ final class LiveSession {
     private func beginStreaming() {
         guard state == .connecting else { return }
         state = .live
-        onLine?("status", "Live with \(provider.label). Talk, or type below. Esc stops an action; the shortcut ends the session.")
+        onLine?("status", L("Live with \(provider.label). Talk, or type below. Esc stops an action; the shortcut ends the session.", "已连接 \(provider.label)。说话或在上面输入；Esc 停止操作，快捷键结束会话。"))
         let audio = AudioIO(inputRate: provider.inputRate, outputRate: provider.outputRate) { [weak self] chunk in
             self?.provider.sendAudio(chunk)
         }
@@ -104,7 +104,7 @@ final class LiveSession {
             try audio.start()
             self.audio = audio
         } catch {
-            onLine?("error", "Microphone: \(error). You can still type.")
+            onLine?("error", L("Microphone: \(error). You can still type.", "麦克风出错：\(error)。仍可打字。"))
         }
 
         let timer = DispatchSource.makeTimerSource(queue: frames)
