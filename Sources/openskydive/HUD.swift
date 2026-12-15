@@ -33,7 +33,6 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private var busy = false
     private var modelLine = ""
     /// Earlier replies, still shown above the newest one for a while.
-    private var earlier: [String] = []
     private var lastWho = ""
 
     private var capsule = NSSize(width: 270, height: 36)
@@ -229,7 +228,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         if on { status(statusLabel.stringValue.isEmpty || !was ? L("Thinking…", "思考中…") : nil) }
         else { status(nil) }
         guard was != on else { return }
-        if let captionPanel, captionPanel.isVisible, !captionText.isEmpty || !earlier.isEmpty {
+        if let captionPanel, captionPanel.isVisible, !captionText.isEmpty {
             showCaption(captionText, color: captionColor)
         }
     }
@@ -481,10 +480,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
             fadeCaption(after: min(12, 2.5 + Double(modelLine.count) / 25))
         case "model":
             if lastWho != "model" {
-                // A new turn's reply stacks under the last turn's; within a
-                // turn, what is said after acting replaces what came before
-                // (one bubble per request, not "好的…" then "已为您…").
-                if !modelLine.isEmpty && !spokeThisTurn { earlier = Array((earlier + [modelLine]).suffix(2)) }
+                // One bubble: a new reply takes the place of the last one,
+                // and within a turn what is said after acting replaces what
+                // came before (not "好的…" then "已为您…", nor "好了" three times).
                 spokeThisTurn = true
                 modelLine = ""
                 bubbleClosed = false
@@ -519,9 +517,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
         }
     }
 
-    /// What the model says, as Skydive shows it: white bubbles stacked
-    /// under the capsule, the newest at the bottom, several lines at most,
-    /// each with its own close button that shows on hover.
+    /// What the model says, as Skydive shows it: a white bubble under the
+    /// capsule, the latest reply only, several lines at most, with a close
+    /// button that shows on hover.
     private func showCaption(_ text: String, color: NSColor) {
         guard let captionPanel, let pill else { return }
         captionText = text
@@ -536,8 +534,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
             // Long speech keeps its newest part.
             return t.count > 600 ? "…" + String(t.suffix(600)) : t
         }
-        // Which: an index into `earlier`, or -1 for the newest.
-        var lines = earlier.enumerated().map { (trimmed($0.element), NSColor.black, 3, $0.offset) }
+        // Which: -1, the reply (one bubble at a time).
+        var lines: [(String, NSColor, Int, Int)] = []
         if !bubbleClosed { lines.append((trimmed(text), color == .labelColor ? .black : color, 12, -1)) }
         lines = lines.filter { !$0.0.isEmpty }
         guard !lines.isEmpty else {
@@ -614,11 +612,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
     }
 
     private func closeBubble(_ which: Int) {
-        if which == -1 {
-            bubbleClosed = true
-        } else if earlier.indices.contains(which) {
-            earlier.remove(at: which)
-        }
+        bubbleClosed = true
         let top = captionPanel?.frame.maxY
         showCaption(captionText, color: captionColor)
         // The ones left stay where they were.
@@ -632,7 +626,6 @@ final class HUD: NSObject, NSTextFieldDelegate {
                 ctx.duration = 0.4
                 self?.captionPanel?.animator().alphaValue = 0
             } completionHandler: {
-                self?.earlier = []
                 self?.captionPanel?.orderOut(nil)
             }
         }

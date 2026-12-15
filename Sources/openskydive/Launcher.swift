@@ -14,7 +14,18 @@ enum Launcher {
                 if waitFront(target, from: nil) { return "from the Dock" }
             }
             running.activate()
-            if waitFront(target, from: nil) { return "(it was already open)" }
+            if waitFront(target, from: nil) {
+                // In front with no window to see (closed to the menu bar,
+                // minimized): reopen it, which is what a Dock click does.
+                if !hasVisibleWindow(running.processIdentifier), let url = running.bundleURL {
+                    let config = NSWorkspace.OpenConfiguration()
+                    config.activates = true
+                    NSWorkspace.shared.openApplication(at: url, configuration: config)
+                    for _ in 0..<15 where !hasVisibleWindow(running.processIdentifier) { usleep(100_000) }
+                    return "(it was already open; its window brought back)"
+                }
+                return "(it was already open)"
+            }
         }
         // An auto-hidden Dock needs the real pointer at the edge: not with a pointer of our own.
         if let item = dockItem(target), !(Input.ownPointer && dockHides) {
@@ -41,6 +52,20 @@ enum Launcher {
         } catch { return nil }
         // Spotlight's top hit can be another app: only a change to this one counts.
         return waitFront(target, from: before) ? "with Spotlight" : nil
+    }
+
+    /// Whether the app has a window on screen that is not minimized.
+    static func hasVisibleWindow(_ pid: pid_t) -> Bool {
+        let app = AXUIElementCreateApplication(pid)
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+            let windows = value as? [AXUIElement]
+        else { return true }  // Can't tell: don't reopen.
+        return windows.contains { window in
+            var minimized: CFTypeRef?
+            AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized)
+            return (minimized as? Bool) != true
+        }
     }
 
     struct Target {
