@@ -566,7 +566,7 @@ final class Toolbox {
             let numbers = trimmed.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
             if numbers.count == 2, let x = numbers[0], let y = numbers[1] {
                 try checkCoordinates()
-                return at(x, y)
+                return try at(x, y)
             }
             let (text, kind) = Toolbox.splitKind(trimmed)
             return try byText(text, kind: kind)
@@ -575,7 +575,7 @@ final class Toolbox {
             if let id = o["id"] as? String { return try byId(id) }
             if let x = double(o["x"]), let y = double(o["y"]) {
                 try checkCoordinates()
-                return at(x, y)
+                return try at(x, y)
             }
             if let text = o["text"] as? String { return try byText(text, kind: o["role"] as? String) }
         }
@@ -585,9 +585,15 @@ final class Toolbox {
     }
 
     /// "button:Save" → ("Save", "button"); anything else is plain text.
+    static let kindAliases = [
+        "text_field": "textfield", "text field": "textfield", "input": "textfield", "field": "textfield",
+        "text_area": "textarea", "text area": "textarea", "edit": "textfield", "searchfield": "textfield",
+    ]
+
     static func splitKind(_ s: String) -> (String, String?) {
         if let colon = s.firstIndex(of: ":") {
-            let kind = s[..<colon].lowercased()
+            let raw = s[..<colon].lowercased()
+            let kind = kindAliases[raw] ?? raw
             if knownKinds.contains(kind) {
                 return (String(s[s.index(after: colon)...]).trimmingCharacters(in: .whitespaces), kind)
             }
@@ -595,8 +601,15 @@ final class Toolbox {
         return (s, nil)
     }
 
-    private func at(_ x: Double, _ y: Double) -> Resolved {
-        Resolved(point: Screen.toPoints(CGPoint(x: x, y: y)), label: "(\(Int(x)), \(Int(y)))")
+    private func at(_ x: Double, _ y: Double) throws -> Resolved {
+        // Off the screenshot means a guess from another screen or an old
+        // frame: clicking there hits the desktop or another app.
+        let size = Screen.imageSize
+        guard x >= 0, y >= 0, x < size.width, y < size.height else {
+            throw ToolError(
+                "(\(Int(x)), \(Int(y))) is outside the screen, which is \(Int(size.width))×\(Int(size.height)) screenshot pixels. Observe with a screenshot and aim at what you see.")
+        }
+        return Resolved(point: Screen.toPoints(CGPoint(x: x, y: y)), label: "(\(Int(x)), \(Int(y)))")
     }
 
     private func byId(_ id: String) throws -> Resolved {
