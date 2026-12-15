@@ -32,14 +32,16 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private var earlier: [String] = []
     private var lastWho = ""
 
-    private var capsule = NSSize(width: 300, height: 40)
-    private let minWidth: CGFloat = 300
+    private var capsule = NSSize(width: 270, height: 36)
+    private let minWidth: CGFloat = 270
     private let maxWidth: CGFloat = 560
     private var glassView: NSView?
     private var closeButton: CloseButton?
     /// The blue outline while the field has focus, as Skydive's.
     private let ring = PassThrough()
+    private let rim = PassThrough()
     private let inset: CGFloat = 9  // room for the close button on the corner
+    private let margin: CGFloat = 4  // room for the focus outline's glow, right and below
 
     private static func glass(_ size: NSSize, radius: CGFloat) -> (outer: NSView, content: NSView) {
         let content = NSView(frame: NSRect(origin: .zero, size: size))
@@ -47,7 +49,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
             let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: size))
             glass.cornerRadius = radius
             // Light and a little milky, as Skydive's: readable over any page.
-            glass.tintColor = NSColor.white.withAlphaComponent(0.32)
+            glass.tintColor = NSColor.white.withAlphaComponent(0.5)
             content.autoresizingMask = [.width, .height]
             glass.contentView = content
             return (glass, content)
@@ -79,22 +81,34 @@ final class HUD: NSObject, NSTextFieldDelegate {
     }
 
     private func build() {
-        let total = NSSize(width: capsule.width + inset, height: capsule.height + inset)
+        let total = NSSize(width: capsule.width + inset + margin, height: capsule.height + inset + margin)
         let pill = HUD.panel(total)
         pill.isMovableByWindowBackground = true
         let root = HoverView(frame: NSRect(origin: .zero, size: total))
         pill.contentView = root
 
         let (outer, content) = HUD.glass(capsule, radius: capsule.height / 2)
-        outer.frame.origin = NSPoint(x: inset, y: 0)
+        outer.frame.origin = NSPoint(x: inset, y: margin)
         root.addSubview(outer)
         glassView = outer
-        ring.frame = outer.frame
+        // A fine blue line just outside the glass with a soft glow, as Skydive's.
+        ring.frame = outer.frame.insetBy(dx: -1, dy: -1)
         ring.wantsLayer = true
-        ring.layer?.cornerRadius = capsule.height / 2
-        ring.layer?.borderWidth = 2
-        ring.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
+        ring.layer?.cornerRadius = capsule.height / 2 + 1
+        ring.layer?.borderWidth = 1.5
+        ring.layer?.borderColor = NSColor.systemBlue.withAlphaComponent(0.7).cgColor
+        ring.layer?.shadowColor = NSColor.systemBlue.cgColor
+        ring.layer?.shadowOpacity = 0.45
+        ring.layer?.shadowRadius = 3
+        ring.layer?.shadowOffset = .zero
         ring.alphaValue = 0
+        // A thin bright rim keeps the edge crisp over any background.
+        rim.frame = outer.frame
+        rim.wantsLayer = true
+        rim.layer?.cornerRadius = capsule.height / 2
+        rim.layer?.borderWidth = 1
+        rim.layer?.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
+        root.addSubview(rim)
         root.addSubview(ring)
         for (name, on) in [(NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false)] {
             NotificationCenter.default.addObserver(forName: name, object: pill, queue: .main) { [weak self] _ in
@@ -107,7 +121,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 15, weight: .medium)
+        field.font = .systemFont(ofSize: 15, weight: .regular)
         field.placeholderString = L("Control computer", "控制电脑")
         field.delegate = self
         field.target = self
@@ -174,25 +188,27 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let lines = textWidth > fieldWidth
             ? ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: fieldWidth, height: 1000)).height ?? 20) : 20
         let fieldHeight = min(lines, 20 * 5)
-        let height = max(40, fieldHeight + 20)
+        let height = max(36, fieldHeight + 16)
         guard force || width != capsule.width || height != capsule.height else { return }
         let top = pill.frame.maxY, mid = pill.frame.minX + inset + capsule.width / 2
         capsule = NSSize(width: width, height: height)
-        let total = NSSize(width: width + inset, height: height + inset)
+        let total = NSSize(width: width + inset + margin, height: height + inset + margin)
         pill.setFrame(NSRect(x: mid - width / 2 - inset, y: top - total.height, width: total.width, height: total.height), display: false)
         pill.contentView?.frame = NSRect(origin: .zero, size: total)
-        glassView.frame = NSRect(x: inset, y: 0, width: width, height: height)
-        ring.frame = glassView.frame
-        ring.layer?.cornerRadius = height > 40 ? 20 : height / 2
+        glassView.frame = NSRect(x: inset, y: margin, width: width, height: height)
+        rim.frame = glassView.frame
+        rim.layer?.cornerRadius = height > 36 ? 18 : height / 2
+        ring.frame = glassView.frame.insetBy(dx: -1, dy: -1)
+        ring.layer?.cornerRadius = (height > 36 ? 18 : height / 2) + 1
         if #available(macOS 26, *), let glass = glassView as? NSGlassEffectView {
-            glass.cornerRadius = height > 40 ? 20 : height / 2
+            glass.cornerRadius = height > 36 ? 18 : height / 2
         } else {
-            glassView.layer?.cornerRadius = height > 40 ? 20 : height / 2
+            glassView.layer?.cornerRadius = height > 36 ? 18 : height / 2
         }
-        field.frame = NSRect(x: 18, y: height - 10 - fieldHeight, width: fieldWidth, height: fieldHeight)
-        mic.frame = NSRect(x: width - (busy ? 70 : 36), y: height > 40 ? 10 : (height - 20) / 2, width: 20, height: 20)
-        stopButton?.frame = NSRect(x: width - 36, y: height > 40 ? 6 : (height - 28) / 2, width: 28, height: 28)
-        dots.frame = NSRect(x: width - 46, y: height > 40 ? 14 : (height - 12) / 2, width: 30, height: 12)
+        field.frame = NSRect(x: 18, y: height - 8 - fieldHeight, width: fieldWidth, height: fieldHeight)
+        mic.frame = NSRect(x: width - (busy ? 70 : 36), y: height > 36 ? 10 : (height - 20) / 2, width: 20, height: 20)
+        stopButton?.frame = NSRect(x: width - 36, y: height > 36 ? 6 : (height - 28) / 2, width: 28, height: 28)
+        dots.frame = NSRect(x: width - 46, y: height > 36 ? 14 : (height - 12) / 2, width: 30, height: 12)
         closeButton.frame.origin = NSPoint(x: 0, y: total.height - 22)
         pill.display()
     }
@@ -203,7 +219,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let f = screen?.visibleFrame else { return }
-        pill.setFrameOrigin(NSPoint(x: f.midX - capsule.width / 2 - inset, y: f.maxY - pill.frame.height - 6))
+        pill.setFrameOrigin(NSPoint(x: f.midX - capsule.width / 2 - inset, y: f.maxY - pill.frame.height - 6 + margin))
     }
 
     private func followMouse() {
@@ -235,7 +251,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         root.removeFromSuperview()
         root.frame.origin = NSPoint(x: pad + 40 - inset / 2, y: canvas.frame.height - root.frame.height - 18)
         // Glass doesn't draw offscreen: a frosted capsule stands in for it.
-        let glass = NSView(frame: NSRect(x: root.frame.minX + inset, y: root.frame.minY, width: capsule.width, height: capsule.height))
+        let glass = NSView(frame: NSRect(x: root.frame.minX + inset, y: root.frame.minY + margin, width: capsule.width, height: capsule.height))
         glass.wantsLayer = true
         glass.layer?.cornerRadius = capsule.height / 2
         glass.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.72).cgColor
@@ -417,7 +433,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         captionPanel.ignoresMouseEvents = false
 
         // Under the capsule, a little in from its left end, kept on its screen.
-        var origin = NSPoint(x: pill.frame.minX + inset + 24, y: pill.frame.minY - 6 - height)
+        var origin = NSPoint(x: pill.frame.minX + inset + 24, y: pill.frame.minY + margin - 6 - height)
         if let f = pill.screen?.visibleFrame {
             origin.x = min(max(origin.x, f.minX + 8), f.maxX - width - 8)
         }
