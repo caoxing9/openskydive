@@ -50,6 +50,8 @@ if arguments.contains("--help") || arguments.contains("-h") {
           openskydive doctor       Check permissions and what the server can see.
           openskydive app          Run the menu bar app with live voice sessions
                                    (⌃⌥Space; a local model, Gemini Live or OpenAI Realtime).
+          openskydive config       The settings as JSON; `config set <name> <value>`,
+                                   `config key <provider>` (the key on stdin).
           openskydive probe <local|gemini|openai> [text]
                                    One text-only round with a live model, to check a key.
           openskydive --no-overlay Run without the on-screen cursor and border.
@@ -72,6 +74,10 @@ if arguments.first == "setup-preview", arguments.count > 1 {
     exit(0)
 }
 
+if arguments.first == "config" {
+    ConfigCommand.run(Array(arguments.dropFirst()))
+}
+
 if arguments.first == "doctor" {
     Doctor.run()
     exit(0)
@@ -90,7 +96,8 @@ let appMode = arguments.first == "app" || (Bundle.main.bundlePath.hasSuffix(".ap
 // server reads stdin on a thread of its own.
 let app = NSApplication.shared
 // The app is a Dock app like any other; the MCP server stays out of sight.
-app.setActivationPolicy(appMode ? .regular : .accessory)
+// Carried inside Aries, it stays out of the Dock too: Aries is the app.
+app.setActivationPolicy(appMode && !embedded ? .regular : .accessory)
 if overlayEnabled {
     Overlay.shared.install()
 }

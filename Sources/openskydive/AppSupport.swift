@@ -58,6 +58,17 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Whether there is one, without reading it (which can ask the person
+    /// for the keychain's permission when another binary made it).
+    static func has(_ account: String) -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+            kSecAttrAccount as String: account, kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
+    }
+
     static func set(_ account: String, _ value: String?) {
         let base: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,

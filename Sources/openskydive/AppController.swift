@@ -69,9 +69,13 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
     func start() {
         NSApp.delegate = self
         installEditMenu()
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        setIcon(live: false)
-        rebuildMenu()
+        // Inside Aries there is no menu bar item: Aries's settings hold the
+        // choices, its sidebar and the shortcut bring the capsule up.
+        if !embedded {
+            item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            setIcon(live: false)
+            rebuildMenu()
+        }
         hotKey = HotKey(keyCode: UInt32(kVK_Space), modifiers: UInt32(controlKey | optionKey)) { [weak self] in
             self?.toggle()
         }
@@ -86,10 +90,15 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
                 if self?.session == nil { self?.startSession() }
             }
         }
-        Onboarding.shared.showIfNeeded()
+        if embedded {
+            if !AX.isTrusted || !Screen.canCapture { Onboarding.shared.show() }
+        } else {
+            Onboarding.shared.showIfNeeded()
+        }
     }
 
     private func setIcon(live: Bool) {
+        guard item != nil else { return }
         item.button?.image = AppController.statusIcon(live: live)
         item.button?.contentTintColor = nil
     }
@@ -117,6 +126,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
     }
 
     private func rebuildMenu() {
+        guard item != nil else { return }
         let menu = NSMenu()
         let live = session != nil
         let toggle = NSMenuItem(title: live ? L("End Session", "结束会话") : L("Start Session", "开始会话"), action: #selector(toggleAction), keyEquivalent: " ")
@@ -217,7 +227,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             return
         }
         guard let realtime = Settings.makeProvider() else {
-            Onboarding.shared.show()
+            if embedded { Host.openSettings() } else { Onboarding.shared.show() }
             return
         }
         AudioIO.requestAccess { [weak self] _ in

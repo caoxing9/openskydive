@@ -291,6 +291,12 @@ final class Onboarding: NSObject {
             close()
             return
         }
+        // Inside Aries the key is set in Aries's settings.
+        if embedded {
+            close()
+            if Settings.makeProvider() == nil { Host.openSettings() } else { onDone?() }
+            return
+        }
         page = 1
         refresh()
         window?.makeFirstResponder(keyField)
