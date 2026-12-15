@@ -146,7 +146,8 @@ final class Overlay {
             CATransaction.setAnimationDuration(cursor.opacity == 0 ? 0 : 0.14)
             CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
             cursor.position = p
-            cursor.opacity = 1
+            // The real pointer moves now; the drawn arrow would only double it.
+            cursor.opacity = 0
             CATransaction.commit()
             guard click else { return }
 

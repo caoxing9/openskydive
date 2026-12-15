@@ -361,6 +361,8 @@ final class Toolbox {
         if let element = r.element, let info = r.info, button == .left, count == 1, flags.isEmpty,
             Toolbox.pressable.contains(info.kind), AX.actions(element).contains(kAXPressAction)
         {
+            // Show the hand going there, then press it reliably.
+            if let point = r.point { Input.glide(to: point) }
             let error = AXUIElementPerformAction(element, kAXPressAction as CFString)
             // cannotComplete: the app is busy with what we pressed (a modal opened).
             if error == .success || error == .cannotComplete {
@@ -401,6 +403,7 @@ final class Toolbox {
     private func focus(_ r: Resolved) throws {
         if let p = r.point { Overlay.shared.point(p, click: true) }
         if let element = r.element, let info = r.info, Toolbox.textInputs.contains(info.kind) {
+            if let point = r.point { Input.glide(to: point) }
             AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             if let pid = AX.frontmost?.processIdentifier, let now = AX.focusedElement(AX.application(pid)),
                 CFEqual(now, element)

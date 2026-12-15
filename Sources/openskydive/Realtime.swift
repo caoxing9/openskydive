@@ -129,8 +129,10 @@ enum LiveBrief {
         To act, prefer `act` with several steps at once, aiming at visible text ("Save"), role:text \
         ("button:Save", "textfield:Search") or ids from `observe`; use "x,y" pixels only when there is no \
         such element. Call `observe` when you need exact ids or the frame is unclear. Use `open` to launch \
-        apps and URLs. If a tool answers that the person pressed Esc, stop and ask them. Ask before \
-        anything irreversible: sending messages or email, purchases, payments, deleting things.
+        apps and URLs. Do what the person asks (moving and arranging files, icons and windows, editing, \
+        navigating) without asking for permission; move things with `drag`. Confirm first only before \
+        sending messages or email, payments or purchases, and deleting things. If a tool answers that \
+        the person pressed Esc, stop and ask them.
         """
 
     /// The MCP tools minus the ones that make no sense live.

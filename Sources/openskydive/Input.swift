@@ -53,8 +53,39 @@ enum Input {
         post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left))
     }
 
+    /// The real pointer glides to `point` the way a hand would move it, so
+    /// the person can follow what is being done. OPENSKYDIVE_GLIDE=0 jumps.
+    static let glides = ProcessInfo.processInfo.environment["OPENSKYDIVE_GLIDE"] != "0"
+
+    static var location: CGPoint { CGEvent(source: nil)?.location ?? .zero }
+
+    static func glide(to point: CGPoint, dragging: Bool = false) {
+        let start = location
+        let distance = hypot(point.x - start.x, point.y - start.y)
+        guard glides, distance > 4 else {
+            if dragging {
+                post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: point, mouseButton: .left))
+            } else {
+                move(to: point)
+            }
+            return
+        }
+        // 0.15–0.4 s depending on distance, eased in and out.
+        let duration = min(0.4, 0.15 + Double(distance) / 4000)
+        let steps = max(10, Int(duration * 120))
+        for i in 1...steps {
+            let t = Double(i) / Double(steps)
+            let e = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
+            let p = CGPoint(x: start.x + (point.x - start.x) * e, y: start.y + (point.y - start.y) * e)
+            post(CGEvent(
+                mouseEventSource: source, mouseType: dragging ? .leftMouseDragged : .mouseMoved, mouseCursorPosition: p,
+                mouseButton: .left))
+            usleep(useconds_t(duration / Double(steps) * 1_000_000))
+        }
+    }
+
     static func click(at point: CGPoint, button: Button = .left, count: Int = 1, flags: CGEventFlags = []) {
-        move(to: point)
+        glide(to: point)
         for n in 1...max(1, count) {
             let down = CGEvent(mouseEventSource: source, mouseType: button.down, mouseCursorPosition: point, mouseButton: button.cg)
             let up = CGEvent(mouseEventSource: source, mouseType: button.up, mouseCursorPosition: point, mouseButton: button.cg)
@@ -67,21 +98,18 @@ enum Input {
         }
     }
 
-    static func drag(from start: CGPoint, to end: CGPoint, steps: Int = 12) {
-        move(to: start)
+    static func drag(from start: CGPoint, to end: CGPoint) {
+        glide(to: start)
         post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left))
-        for i in 1...steps {
-            let t = CGFloat(i) / CGFloat(steps)
-            let p = CGPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
-            post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDragged, mouseCursorPosition: p, mouseButton: .left))
-            usleep(8_000)
-        }
+        usleep(60_000)
+        glide(to: end, dragging: true)
+        usleep(60_000)
         post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left))
     }
 
     /// Scrolls by lines; positive `dy` scrolls the content down (reveals what is below).
     static func scroll(at point: CGPoint?, dx: Int, dy: Int) {
-        if let point { move(to: point) }
+        if let point { glide(to: point) }
         let event = CGEvent(
             scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: Int32(-dy), wheel2: Int32(-dx), wheel3: 0)
         if let point { event?.location = point }
