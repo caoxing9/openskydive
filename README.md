@@ -55,7 +55,7 @@ Classic computer use is a slow loop: screenshot → upload → model thinks → 
 
 ## Install
 
-Requires macOS 14+ and Swift 5.10+ (Xcode or Command Line Tools).
+Requires macOS 14+ (live local sessions: macOS 26+) and Xcode 26+ to build.
 
 ```sh
 git clone https://github.com/caoxing9/openskydive
