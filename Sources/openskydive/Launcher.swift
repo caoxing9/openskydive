@@ -7,6 +7,15 @@ import ApplicationServices
 enum Launcher {
     static func launch(_ app: String) -> String? {
         let target = resolve(app)
+        // Already running: bring it forward, as clicking it in the Dock would.
+        if let running = runningApp(target) {
+            if let item = dockItem(target), let frame = AX.frame(item), onScreen(frame) {
+                Input.click(at: CGPoint(x: frame.midX, y: frame.midY))
+                if waitFront(target, from: nil) { return "from the Dock" }
+            }
+            running.activate()
+            if waitFront(target, from: nil) { return "(it was already open)" }
+        }
         if let item = dockItem(target) {
             var frame = AX.frame(item)
             if frame.map(onScreen) != true || dockHides {
@@ -17,9 +26,10 @@ enum Launcher {
                 let point = CGPoint(x: frame.midX, y: frame.midY)
                 Overlay.shared.point(point, click: true)
                 Input.click(at: point)
-                if waitFront(target) { return "from the Dock" }
+                if waitFront(target, from: nil) { return "from the Dock" }
             }
         }
+        let before = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard let name = target.names.first(where: { !$0.contains(".") || $0.contains(" ") }) else { return nil }
         do {
             try Input.press("cmd+space")
@@ -28,7 +38,8 @@ enum Launcher {
             usleep(700_000)
             try Input.press("return")
         } catch { return nil }
-        return waitFront(target) ? "with Spotlight" : nil
+        // Spotlight's top hit can be another app: only a change to this one counts.
+        return waitFront(target, from: before) ? "with Spotlight" : nil
     }
 
     struct Target {
@@ -51,6 +62,10 @@ enum Launcher {
                 let words = bare.split(separator: ".").dropFirst(2).map(String.init).filter { !skip.contains($0.lowercased()) }
                 url = words.lazy.compactMap { installed(named: $0, in: dirs) }.first
             }
+        } else if let used = inUse(named: bare) {
+            // Several installs can answer to one name (飞书.app and Lark.app,
+            // both "Feishu"): the one the person has been running wins.
+            url = used.bundleURL
         } else {
             url = dirs.map { URL(fileURLWithPath: "\($0)/\(bare).app") }
                 .first { FileManager.default.fileExists(atPath: $0.path) }
@@ -72,6 +87,35 @@ enum Launcher {
         return Target(url: url, bundleID: bundleID, names: names)
     }
 
+    /// The running app with this name, file name or bundle name; when
+    /// several match, the one open longest (the one in use, not one a
+    /// previous attempt just launched by mistake).
+    static func inUse(named name: String) -> NSRunningApplication? {
+        let wanted = name.lowercased()
+        let matches = NSWorkspace.shared.runningApplications.filter { app in
+            guard app.activationPolicy == .regular, let url = app.bundleURL else { return false }
+            let info = Bundle(url: url)?.infoDictionary ?? [:]
+            let names = ([app.localizedName, info["CFBundleName"] as? String, info["CFBundleDisplayName"] as? String,
+                          url.deletingPathExtension().lastPathComponent,
+                          FileManager.default.displayName(atPath: url.path)].compactMap { $0 } + localizedNames(url))
+                .map { $0.lowercased() }.map { $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 }
+            return names.contains(wanted)
+        }
+        return matches.min { ($0.launchDate ?? .distantFuture) < ($1.launchDate ?? .distantFuture) }
+    }
+
+    /// The app's names in Chinese and Japanese, which people say even when
+    /// the system runs in English (Lark.app is 飞书).
+    static func localizedNames(_ url: URL) -> [String] {
+        var names: [String] = []
+        for lang in ["zh-Hans", "zh_CN", "zh-Hant", "zh_TW", "ja", "ko"] {
+            let file = url.appendingPathComponent("Contents/Resources/\(lang).lproj/InfoPlist.strings")
+            guard let dict = NSDictionary(contentsOf: file) as? [String: Any] else { continue }
+            names += [dict["CFBundleDisplayName"], dict["CFBundleName"]].compactMap { $0 as? String }
+        }
+        return names
+    }
+
     /// Finds an app by any of its names: file, bundle name, display name,
     /// localized name ("WeChat" finds 微信.app).
     static func installed(named name: String, in dirs: [String]) -> URL? {
@@ -84,6 +128,7 @@ enum Launcher {
                 let names = [info["CFBundleName"], info["CFBundleDisplayName"], info["CFBundleExecutable"]]
                     .compactMap { ($0 as? String)?.lowercased() }
                     + [FileManager.default.displayName(atPath: url.path).lowercased()]
+                    + localizedNames(url).map { $0.lowercased() }
                 if names.contains(wanted) || names.contains(wanted + ".app") { return url }
             }
         }
@@ -145,11 +190,25 @@ enum Launcher {
         return ids.prefix(Int(count)).contains { CGDisplayBounds($0).contains(center) }
     }
 
-    private static func waitFront(_ target: Target) -> Bool {
+    static func runningApp(_ target: Target) -> NSRunningApplication? {
+        NSWorkspace.shared.runningApplications.first { app in
+            if let id = target.bundleID, app.bundleIdentifier == id { return true }
+            if let url = target.url?.standardizedFileURL.path, let path = app.bundleURL?.standardizedFileURL.path,
+                path == url
+            {
+                return true
+            }
+            return false
+        }
+    }
+
+    private static func waitFront(_ target: Target, from before: pid_t?) -> Bool {
         let names = Set(target.names.map { $0.lowercased() })
         let deadline = Date().addingTimeInterval(6)
         while Date() < deadline {
-            if let front = NSWorkspace.shared.frontmostApplication {
+            if let front = NSWorkspace.shared.frontmostApplication,
+                before == nil || front.processIdentifier != before || target.bundleID == front.bundleIdentifier
+            {
                 if let id = target.bundleID, front.bundleIdentifier == id { return true }
                 if let name = front.localizedName?.lowercased(), names.contains(name) { return true }
                 // Some apps run a process with another id from inside their bundle.

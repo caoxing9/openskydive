@@ -121,7 +121,7 @@ final class Socket: NSObject, URLSessionWebSocketDelegate {
 
 /// What the live model is told, whichever it is.
 enum LiveBrief {
-    static var instructions: String { base + language + "\n" + listening }
+    static var instructions: String { base + language + "\n" + apps + "\n" + listening }
 
     static let base = """
         You are OpenSkydive, a voice assistant that sees the person's Mac screen and operates it for them.
@@ -143,6 +143,14 @@ enum LiveBrief {
             ? "\nSpeak Simplified Chinese (简体中文) unless the person clearly speaks another language to you."
             : "\nSpeak English unless the person clearly speaks another language to you."
     }
+
+    static let apps = """
+        Many apps (chat apps like Feishu, WeChat, Slack; Electron apps) don't show their content in the \
+        outline. There, use the app's own keyboard way: its search (usually cmd+k or cmd+f), type the \
+        name, pick the result with return or a click on what the screenshot shows, then type in the \
+        message box. Only aim at coordinates read from the latest screenshot of the app now in front; \
+        if a step lands in another app, observe again instead of repeating it.
+        """
 
     static let listening = """
         The microphone also hears the room. Act only on a clear request addressed to you. If what you heard \
