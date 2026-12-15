@@ -1,0 +1,24 @@
+# OpenSkydive
+
+> Free, open-source (MIT) computer use for macOS. Say or type what you want in a small capsule at the top of the screen and it does it in your apps with a pointer of its own, without taking your mouse. It is also an MCP server, so AI agents (Claude Code, Codex, Cursor, Aries and any MCP client) can see and operate a Mac. One native Swift binary; macOS 14 or later.
+
+Key facts:
+
+- Models: Gemini Live or OpenAI Realtime with the user's own API key, or fully local (Ollama, LM Studio, llama.cpp, mlx-lm) with Apple's on-device speech recognition. No account, no server, no telemetry.
+- Doesn't take the mouse: clicks press controls through the macOS Accessibility API or are posted to the app's window; only the Dock, the menu bar and open menus borrow the real pointer, for an instant. Esc stops it at the next step.
+- Shows its work: a status line under the capsule names each step ("Opening Feishu", "Typing “hi”"); replies are one short sentence.
+- Differs from OpenAI's Skydive: open source, any model, usable by any agent through MCP.
+- Install: `git clone https://github.com/caoxing9/openskydive && cd openskydive && make install-app && make install`. Hotkey ⌃⌥Space. Needs Accessibility, Screen Recording and Microphone permissions.
+- MCP: `claude mcp add openskydive -- ~/.local/bin/openskydive`. Tools: observe (the front app's controls as an outline with ids), act (several steps per call), find, click, type, key, scroll, drag, open, arrange, permissions.
+- Other apps can summon the capsule with `open openskydive://toggle` (or `start`, `stop`).
+
+## Docs
+
+- [README](https://github.com/caoxing9/openskydive/blob/main/README.md): what it is, quick start, MCP tools, how it works, options
+- [中文 README](https://github.com/caoxing9/openskydive/blob/main/README.zh-CN.md)
+- [Website with a live demo](https://caoxing9.github.io/openskydive/) ([中文](https://caoxing9.github.io/openskydive/zh/))
+
+## Source
+
+- [GitHub repository](https://github.com/caoxing9/openskydive)
+- [Releases](https://github.com/caoxing9/openskydive/releases)

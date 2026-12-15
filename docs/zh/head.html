@@ -1,0 +1,26 @@
+<title>OpenSkydive — 开源的 Mac 语音电脑操作，Skydive 开源替代与 MCP 服务</title>
+<meta name="description" content="免费开源的 macOS 电脑操作：对胶囊说一句，它用自己的指针在你的应用里完成，不抢鼠标。支持 Gemini Live、OpenAI Realtime 和本地模型，也是 Claude Code、Codex、Cursor 可用的 MCP 服务。">
+<link rel="canonical" href="https://caoxing9.github.io/openskydive/zh/">
+<link rel="alternate" hreflang="en" href="https://caoxing9.github.io/openskydive/">
+<link rel="alternate" hreflang="zh-CN" href="https://caoxing9.github.io/openskydive/zh/">
+<link rel="alternate" hreflang="x-default" href="https://caoxing9.github.io/openskydive/">
+<link rel="icon" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="alternate" type="text/plain" title="llms.txt" href="https://caoxing9.github.io/openskydive/llms.txt">
+<meta name="theme-color" content="#090c1f">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenSkydive">
+<meta property="og:title" content="OpenSkydive — 开源的 Mac 语音电脑操作，Skydive 开源替代与 MCP 服务">
+<meta property="og:description" content="免费开源的 macOS 电脑操作：对胶囊说一句，它用自己的指针在你的应用里完成，不抢鼠标。支持 Gemini Live、OpenAI Realtime 和本地模型，也是 Claude Code、Codex、Cursor 可用的 MCP 服务。">
+<meta property="og:url" content="https://caoxing9.github.io/openskydive/zh/">
+<meta property="og:image" content="https://caoxing9.github.io/openskydive/og.png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="838">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="OpenSkydive — 开源的 Mac 语音电脑操作，Skydive 开源替代与 MCP 服务">
+<meta name="twitter:description" content="免费开源的 macOS 电脑操作：对胶囊说一句，它用自己的指针在你的应用里完成，不抢鼠标。支持 Gemini Live、OpenAI Realtime 和本地模型，也是 Claude Code、Codex、Cursor 可用的 MCP 服务。">
+<meta name="twitter:image" content="https://caoxing9.github.io/openskydive/og.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "OpenSkydive", "description": "开源、以语音为先的 macOS 电脑操作应用，也是供 AI Agent 使用的 MCP 服务；不抢鼠标。", "url": "https://caoxing9.github.io/openskydive/zh/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "macOS 14 or later", "softwareVersion": "0.3.0", "license": "https://opensource.org/licenses/MIT", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/caoxing9/openskydive/releases/latest", "codeRepository": "https://github.com/caoxing9/openskydive", "screenshot": "https://caoxing9.github.io/openskydive/og.png", "image": "https://caoxing9.github.io/openskydive/icon.png", "inLanguage": "zh-CN", "keywords": "computer use, macOS, voice assistant, MCP server, AI agent, Skydive alternative, Claude Code, Codex, Gemini Live, OpenAI Realtime"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "OpenSkydive 是什么？", "acceptedAnswer": {"@type": "Answer", "text": "OpenSkydive 是一个免费开源（MIT）的 macOS 电脑操作应用。在屏幕顶部的小胶囊里说一句或打一句，它用自己的指针在你的应用里完成。它同时是一个 MCP 服务，Claude Code、Codex、Cursor 等 AI Agent 都能用它来看和操作你的 Mac。整个程序是一个原生 Swift 可执行文件。"}}, {"@type": "Question", "name": "它和 OpenAI 的 Skydive 有什么区别？", "acceptedAnswer": {"@type": "Answer", "text": "OpenSkydive 是开源的，模型由你选：Gemini Live、OpenAI Realtime，或者通过 Ollama、LM Studio 跑本地模型。它还是一个 MCP 服务，任何 Agent 都能调用，而不是某一个聊天应用里的功能。"}}, {"@type": "Question", "name": "它会抢我的鼠标吗？", "acceptedAnswer": {"@type": "Answer", "text": "不会。点击通过 macOS 辅助功能 API 直接按下控件，或者直接投递给应用窗口，屏幕上用它自己的指针显示正在操作哪里。只有程序坞、菜单栏和展开的菜单会借一下真鼠标，用完立刻放回。按 Esc 它会在下一步停下。"}}, {"@type": "Question", "name": "免费吗？需要什么模型？", "acceptedAnswer": {"@type": "Answer", "text": "免费，MIT 许可，不需要注册账号。实时语音用你自己的 Gemini 或 OpenAI API key；也可以完全在本机运行，用本地模型加苹果自带的语音识别。"}}, {"@type": "Question", "name": "怎么在 Claude Code、Codex 或 Cursor 里用？", "acceptedAnswer": {"@type": "Answer", "text": "用 make install 装好命令行服务，然后把它加成 MCP 服务，比如：claude mcp add openskydive -- ~/.local/bin/openskydive。Agent 就能用 observe、act、click、type、scroll、open 等工具。"}}, {"@type": "Question", "name": "我的屏幕内容会传到哪里？", "acceptedAnswer": {"@type": "Answer", "text": "只会在会话进行时发给你选的模型服务商。用本地模型时，什么都不会离开你的 Mac。OpenSkydive 自己没有服务器，也不收集任何遥测数据。"}}, {"@type": "Question", "name": "运行需要什么？", "acceptedAnswer": {"@type": "Answer", "text": "macOS 14 及以上，并授予辅助功能、屏幕录制和麦克风权限。按 ⌃⌥Space 唤出胶囊。"}}]}</script>

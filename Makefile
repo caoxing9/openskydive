@@ -5,7 +5,7 @@ APP ?= $(HOME)/Applications/OpenSkydive.app
 # ad-hoc signature (-) changes with every build and loses them.
 SIGN ?= $(shell security find-identity -v -p codesigning 2>/dev/null | grep -m1 -oE '"(Developer ID Application|Apple Development)[^"]*"' | tr -d '"' || true)
 
-.PHONY: build install app install-app release uninstall clean
+.PHONY: build install app install-app release uninstall clean site
 
 VERSION := $(shell /usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" App/Info.plist)
 # Notarization credentials, stored once with:
@@ -62,3 +62,7 @@ uninstall:
 
 clean:
 	rm -rf .build
+
+# The site's Chinese page, from the English one (docs/zh/head.html has its metadata).
+site:
+	python3 scripts/site-zh.py
