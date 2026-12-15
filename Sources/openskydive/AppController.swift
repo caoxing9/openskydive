@@ -52,6 +52,13 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             }
             // And what it looks like while it thinks.
             hud.add("you", "")
+            // Then acting: the arrow glides out and clicks.
+            DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
+                let f = NSScreen.main?.frame ?? .zero
+                Overlay.shared.point(CGPoint(x: f.width * 0.35, y: f.height * 0.45), click: true)
+                usleep(600_000)
+                Overlay.shared.point(CGPoint(x: f.width * 0.6, y: f.height * 0.35), click: true)
+            }
             }
             return
         }
