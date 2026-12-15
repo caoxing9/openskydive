@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 
 /// The menu bar app: ⌃⌥Space starts or ends a live session, a small panel
 /// shows what was heard, said and done, and takes typed requests.
-final class AppController: NSObject, NSTextFieldDelegate {
+final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate {
     static let shared = AppController()
 
     private var item: NSStatusItem!
@@ -13,6 +13,8 @@ final class AppController: NSObject, NSTextFieldDelegate {
 
     /// A menu bar app shows no menus, but ⌘V, ⌘C, ⌘A and ⌘Z in its text
     /// fields only work through an Edit menu in the main menu.
+    private let appMenuItem = NSMenuItem()
+
     private func installEditMenu() {
         let main = NSMenu()
         let editItem = NSMenuItem()
@@ -25,11 +27,24 @@ final class AppController: NSObject, NSTextFieldDelegate {
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         editItem.submenu = edit
+        main.addItem(appMenuItem)
         main.addItem(editItem)
         NSApp.mainMenu = main
     }
 
+    /// Clicking the Dock icon (or opening the app again) starts a session.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if session == nil { startSession() }
+        return false
+    }
+
+    /// Opening the app is asking for a session, once it is set up.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if !Onboarding.needed && Settings.makeProvider() != nil { startSession() }
+    }
+
     func start() {
+        NSApp.delegate = self
         installEditMenu()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         setIcon(live: false)
@@ -109,6 +124,8 @@ final class AppController: NSObject, NSTextFieldDelegate {
         quit.target = self
         menu.addItem(quit)
         item.menu = menu
+        // The same items as the app's own menu, for when it is in front.
+        appMenuItem.submenu = menu.copy() as? NSMenu
     }
 
     @objc private func toggleAction() { toggle() }
@@ -246,129 +263,5 @@ final class KeyPanel: NSPanel {
             if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
         }
         return super.performKeyEquivalent(with: event)
-    }
-}
-
-/// The floating transcript at the bottom of the screen.
-final class HUD: NSObject, NSTextFieldDelegate {
-    var onSubmit: ((String) -> Void)?
-    var onClose: (() -> Void)?
-
-    private var panel: KeyPanel?
-    private let status = NSTextField(labelWithString: "")
-    private let transcript = NSTextView()
-    private let input = NSTextField()
-    private var lastWho = ""
-    private var hideWork: DispatchWorkItem?
-
-    private func build() -> KeyPanel {
-        let size = NSSize(width: 520, height: 210)
-        let screen = NSScreen.main?.visibleFrame ?? .zero
-        let frame = NSRect(x: screen.midX - size.width / 2, y: screen.minY + 24, width: size.width, height: size.height)
-        let panel = KeyPanel(
-            contentRect: frame, styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView, .closable],
-            backing: .buffered, defer: false)
-        panel.titleVisibility = .hidden
-        panel.titlebarAppearsTransparent = true
-        panel.isMovableByWindowBackground = true
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.hidesOnDeactivate = false
-        panel.isReleasedWhenClosed = false
-
-        let effect = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-        effect.material = .hudWindow
-        effect.blendingMode = .behindWindow
-        effect.state = .active
-        effect.autoresizingMask = [.width, .height]
-        panel.contentView = effect
-
-        status.frame = NSRect(x: 16, y: size.height - 34, width: size.width - 32, height: 18)
-        status.font = .systemFont(ofSize: 12, weight: .semibold)
-        status.textColor = .systemPurple
-        effect.addSubview(status)
-
-        let scroll = NSScrollView(frame: NSRect(x: 12, y: 46, width: size.width - 24, height: size.height - 86))
-        scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
-        transcript.frame = scroll.bounds
-        transcript.isEditable = false
-        transcript.drawsBackground = false
-        transcript.textContainerInset = NSSize(width: 4, height: 4)
-        transcript.autoresizingMask = [.width]
-        scroll.documentView = transcript
-        effect.addSubview(scroll)
-
-        input.frame = NSRect(x: 12, y: 12, width: size.width - 24, height: 26)
-        input.placeholderString = "Talk, or type a request and press Return"
-        input.bezelStyle = .roundedBezel
-        input.focusRingType = .none
-        input.delegate = self
-        input.target = self
-        input.action = #selector(submit)
-        effect.addSubview(input)
-
-        NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification, object: panel, queue: .main
-        ) { [weak self] _ in self?.onClose?() }
-        return panel
-    }
-
-    func show(label: String) {
-        hideWork?.cancel()
-        if panel == nil { panel = build() }
-        transcript.string = ""
-        lastWho = ""
-        status.stringValue = "● Connecting to \(label)…"
-        panel?.orderFrontRegardless()
-    }
-
-    func state(_ state: LiveSession.State, label: String) {
-        switch state {
-        case .connecting: status.stringValue = "● Connecting to \(label)…"
-        case .live: status.stringValue = "● Live — \(label) · ⌃⌥Space to end · Esc stops an action"
-        case .acting: status.stringValue = "● Acting… (Esc to take over)"
-        case .ended: status.stringValue = "Session ended"
-        }
-    }
-
-    func add(_ who: String, _ text: String) {
-        guard panel != nil else { return }
-        let storage = transcript.textStorage!
-        if who == "turn" {
-            lastWho = ""
-            return
-        }
-        let color: NSColor
-        let prefix: String
-        switch who {
-        case "you": color = .labelColor; prefix = "You: "
-        case "model": color = .systemPurple; prefix = "Skydive: "
-        case "tool": color = .secondaryLabelColor; prefix = "→ "
-        case "error": color = .systemRed; prefix = "! "
-        default: color = .secondaryLabelColor; prefix = ""
-        }
-        let font = NSFont.systemFont(ofSize: 13)
-        // Streaming text from the same speaker extends its line.
-        let continuing = who == lastWho && (who == "model" || who == "you")
-        var chunk = continuing ? text : (storage.length > 0 ? "\n" : "") + prefix + text
-        if who == "tool" || who == "error" || who == "status" { chunk = (storage.length > 0 ? "\n" : "") + prefix + text }
-        storage.append(NSAttributedString(string: chunk, attributes: [.foregroundColor: color, .font: font]))
-        lastWho = (who == "tool" || who == "error" || who == "status") ? "" : who
-        transcript.scrollToEndOfDocument(nil)
-    }
-
-    func hideSoon() {
-        status.stringValue = "Session ended"
-        let work = DispatchWorkItem { [weak self] in self?.panel?.orderOut(nil) }
-        hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
-    }
-
-    @objc private func submit() {
-        let text = input.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        input.stringValue = ""
-        onSubmit?(text)
     }
 }

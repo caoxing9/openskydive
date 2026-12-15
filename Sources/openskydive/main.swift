@@ -81,7 +81,8 @@ let appMode = arguments.first == "app" || (Bundle.main.bundlePath.hasSuffix(".ap
 // AppKit owns the main thread (overlay, Esc monitor, menu bar); the MCP
 // server reads stdin on a thread of its own.
 let app = NSApplication.shared
-app.setActivationPolicy(.accessory)
+// The app is a Dock app like any other; the MCP server stays out of sight.
+app.setActivationPolicy(appMode ? .regular : .accessory)
 if overlayEnabled {
     Overlay.shared.install()
 }
