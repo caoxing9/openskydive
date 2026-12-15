@@ -90,22 +90,31 @@ enum Input {
     /// moves the real pointer instead.
     static let ownPointer = ProcessInfo.processInfo.environment["OPENSKYDIVE_POINTER"] != "real"
 
-    /// What Accessibility finds under a point that can be pressed: the
-    /// element itself or one of its parents (a link around its text).
-    static func pressable(at point: CGPoint) -> AXUIElement? {
+    /// What Accessibility can do for a plain click at a point, without the
+    /// real pointer: press the element under it (or the nearest parent that
+    /// can be pressed — a link round its text, a clickable row in a web
+    /// page), or give a text field the focus.
+    enum Reach { case press(AXUIElement), focus(AXUIElement) }
+
+    static func reach(at point: CGPoint) -> Reach? {
         var hit: AXUIElement?
         guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success
         else { return nil }
-        let roles: Set<String> = [
-            kAXButtonRole, "AXLink", kAXCheckBoxRole, kAXRadioButtonRole, kAXMenuItemRole, kAXMenuButtonRole,
-            kAXPopUpButtonRole, "AXTab", kAXDisclosureTriangleRole, "AXMenuBarItem", "AXDockItem",
+        let texts: Set<String> = [kAXTextFieldRole, kAXTextAreaRole, kAXComboBoxRole, "AXSearchField"]
+        // Containers press as a whole, which is not what was clicked.
+        let wholes: Set<String> = [
+            kAXWindowRole, kAXApplicationRole, "AXWebArea", kAXScrollAreaRole, kAXSplitGroupRole, kAXListRole,
+            kAXTableRole, kAXOutlineRole, kAXBrowserRole, kAXSheetRole, kAXDrawerRole,
         ]
         var element = hit
-        for _ in 0..<4 {
+        for _ in 0..<5 {
             guard let e = element else { return nil }
             var role: CFTypeRef?
             AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &role)
-            if let role = role as? String, roles.contains(role), AX.actions(e).contains(kAXPressAction) { return e }
+            let r = role as? String ?? ""
+            if wholes.contains(r) { return nil }
+            if texts.contains(r) { return .focus(e) }
+            if AX.actions(e).contains(kAXPressAction) { return .press(e) }
             var parent: CFTypeRef?
             AXUIElementCopyAttributeValue(e, kAXParentAttribute as CFString, &parent)
             element = parent.map { $0 as! AXUIElement }
@@ -113,16 +122,128 @@ enum Input {
         return nil
     }
 
+    /// The ordinary app window under a point, to send events straight to.
+    /// Menus, the Dock and the menu bar can't take them that way.
+    static func window(at point: CGPoint) -> (pid: pid_t, number: Int)? {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
+        else { return nil }
+        for w in list {
+            guard let pid = w[kCGWindowOwnerPID as String] as? pid_t, pid != getpid(),
+                let bounds = w[kCGWindowBounds as String] as? NSDictionary,
+                let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(point),
+                (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.05
+            else { continue }
+            guard w[kCGWindowLayer as String] as? Int == 0, let number = w[kCGWindowNumber as String] as? Int,
+                NSRunningApplication(processIdentifier: pid)?.activationPolicy == .regular
+            else { return nil }
+            return (pid, number)
+        }
+        return nil
+    }
+
+    /// Posts straight to the app that owns the window: the pointer stays put.
+    private static func send(_ event: CGEvent?, to target: (pid: pid_t, number: Int)) {
+        guard let event else { return }
+        event.setIntegerValueField(.eventSourceUserData, value: tag)
+        event.setIntegerValueField(.mouseEventWindowUnderMousePointer, value: Int64(target.number))
+        event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: Int64(target.number))
+        event.postToPid(target.pid)
+    }
+
+    /// Scrolls by moving the scroll bar of the scroll area under a point,
+    /// about three lines a step; false when there is none to move.
+    static func scrollWithoutPointer(at point: CGPoint, dx: Int, dy: Int) -> Bool {
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success
+        else { return false }
+        var element = hit
+        for _ in 0..<12 {
+            guard let e = element else { return false }
+            var role: CFTypeRef?
+            AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &role)
+            if role as? String == kAXScrollAreaRole {
+                let attribute = dy != 0 ? kAXVerticalScrollBarAttribute : kAXHorizontalScrollBarAttribute
+                var bar: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(e, attribute as CFString, &bar) == .success, let bar
+                else { return false }
+                let scrollBar = bar as! AXUIElement
+                var value: CFTypeRef?
+                AXUIElementCopyAttributeValue(scrollBar, kAXValueAttribute as CFString, &value)
+                guard let now = (value as? NSNumber)?.doubleValue else { return false }
+                // How far a line is depends on how long the content is: the
+                // visible part's height over the whole, from the scroll area.
+                var size: CFTypeRef?
+                AXUIElementCopyAttributeValue(e, kAXSizeAttribute as CFString, &size)
+                var visible = CGSize(width: 600, height: 600)
+                if let size { AXValueGetValue(size as! AXValue, .cgSize, &visible) }
+                var contents: CFTypeRef?
+                AXUIElementCopyAttributeValue(e, kAXContentsAttribute as CFString, &contents)
+                var whole = visible.height * 4
+                if let inner = (contents as? [AXUIElement])?.first, let f = AX.frame(inner) {
+                    whole = max(dy != 0 ? f.height : f.width, 1)
+                }
+                let span = max(whole - (dy != 0 ? visible.height : visible.width), 1)
+                let step = Double(18 * (dy != 0 ? dy : dx)) / Double(span)
+                let next = NSNumber(value: min(1, max(0, now + step)))
+                return AXUIElementSetAttributeValue(scrollBar, kAXValueAttribute as CFString, next) == .success
+            }
+            var parent: CFTypeRef?
+            AXUIElementCopyAttributeValue(e, kAXParentAttribute as CFString, &parent)
+            element = parent.map { $0 as! AXUIElement }
+        }
+        return false
+    }
+
+    /// Clicks through Accessibility when it can; false when only a real click will do.
+    static func clickWithoutPointer(at point: CGPoint) -> Bool {
+        switch reach(at: point) {
+        case .press(let e):
+            let error = AXUIElementPerformAction(e, kAXPressAction as CFString)
+            return error == .success || error == .cannotComplete
+        case .focus(let e):
+            var pid: pid_t = 0
+            AXUIElementGetPid(e, &pid)
+            if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
+                NSRunningApplication(processIdentifier: pid)?.activate()
+                usleep(150_000)
+            }
+            guard AXUIElementSetAttributeValue(e, kAXFocusedAttribute as CFString, kCFBooleanTrue) == .success
+            else { return false }
+            usleep(40_000)
+            var focused: CFTypeRef?
+            AXUIElementCopyAttributeValue(AX.application(pid), kAXFocusedUIElementAttribute as CFString, &focused)
+            return focused.map { CFEqual($0, e) } ?? false
+        case nil:
+            return false
+        }
+    }
+
     static func click(at point: CGPoint, button: Button = .left, count: Int = 1, flags: CGEventFlags = []) {
         if ownPointer {
             Overlay.shared.point(point, click: false)
             // A plain click on something pressable: press it, the mouse stays put.
-            if button == .left, count == 1, flags.isEmpty, let element = pressable(at: point) {
-                let error = AXUIElementPerformAction(element, kAXPressAction as CFString)
-                if error == .success || error == .cannotComplete { return }
+            if button == .left, count == 1, flags.isEmpty, clickWithoutPointer(at: point) { return }
+            // Then straight to the app's window, as a real click would arrive.
+            if let target = window(at: point) {
+                if NSWorkspace.shared.frontmostApplication?.processIdentifier != target.pid {
+                    NSRunningApplication(processIdentifier: target.pid)?.activate()
+                    usleep(200_000)
+                }
+                send(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left), to: target)
+                for n in 1...max(1, count) {
+                    for type in [button.down, button.up] {
+                        let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: point, mouseButton: button.cg)
+                        e?.setIntegerValueField(.mouseEventClickState, value: Int64(n))
+                        e?.flags = flags
+                        send(e, to: target)
+                        usleep(15_000)
+                    }
+                }
+                return
             }
-            // Anything else needs a real click: the pointer goes there for an
+            // The Dock, the menu bar, a menu: only a real click: the pointer goes there for an
             // instant and straight back to where the person left it.
+            warn("real pointer: click at \(Int(point.x)),\(Int(point.y))")
             let back = location
             realClick(at: point, button: button, count: count, flags: flags)
             usleep(20_000)
@@ -170,6 +291,13 @@ enum Input {
             scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: Int32(-dy), wheel2: Int32(-dx), wheel3: 0)
         if ownPointer, let point {
             Overlay.shared.point(point, click: false)
+            if scrollWithoutPointer(at: point, dx: dx, dy: dy) { return }
+            event?.location = point
+            if let target = window(at: point) {
+                send(event, to: target)
+                return
+            }
+            warn("real pointer: scroll at \(Int(point.x)),\(Int(point.y))")
             event?.location = point
             let back = location
             move(to: point)
