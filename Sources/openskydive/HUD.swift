@@ -271,8 +271,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         mark.position = CGPoint(x: 17, y: height / 2)
         content.layer?.addSublayer(mark)
         panel.contentView = outer
-        // Left edge on the capsule's, as the replies below it.
-        let x = pill.frame.minX + inset
+        let x = pill.frame.minX + inset + capsule.width / 2 - size.width / 2
         panel.setFrame(NSRect(x: x, y: pill.frame.minY + margin - 8 - height, width: size.width, height: height), display: true)
         panel.orderFrontRegardless()
     }
