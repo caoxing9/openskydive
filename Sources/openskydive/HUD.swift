@@ -53,6 +53,11 @@ final class HUD: NSObject, NSTextFieldDelegate {
             // of what is behind it instead of going grey over dark windows.
             glass.appearance = NSAppearance(named: .aqua)
             glass.tintColor = NSColor.white.withAlphaComponent(0.3)
+            // The system glass goes dark over dark windows whatever its tint;
+            // a milky layer inside keeps it light, as Skydive's stays.
+            content.wantsLayer = true
+            content.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.55).cgColor
+            content.layer?.cornerRadius = radius
             content.autoresizingMask = [.width, .height]
             glass.contentView = content
             return (glass, content)
@@ -210,7 +215,10 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private var thinkingSpot: CGPoint? {
         guard let pill, let primary = NSScreen.screens.first else { return nil }
         let x = pill.frame.minX + inset + capsule.width / 2
-        let y = pill.frame.minY + margin - 26
+        // Below the replies when they are up, so it doesn't sit on them.
+        var bottom = pill.frame.minY + margin
+        if let captionPanel, captionPanel.isVisible, captionPanel.alphaValue > 0 { bottom = min(bottom, captionPanel.frame.minY + 12) }
+        let y = bottom - 26
         return CGPoint(x: x, y: primary.frame.maxY - y)
     }
 
@@ -244,6 +252,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         placeRing(glassView.frame, radius: height > 36 ? 18 : height / 2)
         if #available(macOS 26, *), let glass = glassView as? NSGlassEffectView {
             glass.cornerRadius = height > 36 ? 18 : height / 2
+            glass.contentView?.layer?.cornerRadius = glass.cornerRadius
         } else {
             glassView.layer?.cornerRadius = height > 36 ? 18 : height / 2
         }
