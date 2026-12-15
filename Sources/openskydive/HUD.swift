@@ -209,8 +209,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
     /// (top-left global coordinates).
     private var thinkingSpot: CGPoint? {
         guard let pill, let primary = NSScreen.screens.first else { return nil }
-        let x = pill.frame.minX + inset + 70
-        let y = pill.frame.minY + margin - 24
+        let x = pill.frame.minX + inset + capsule.width / 2
+        let y = pill.frame.minY + margin - 26
         return CGPoint(x: x, y: primary.frame.maxY - y)
     }
 
