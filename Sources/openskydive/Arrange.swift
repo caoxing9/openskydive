@@ -12,6 +12,9 @@ extension Toolbox {
         guard Toolbox.shapes.contains(shape) else {
             throw ToolError("shape is one of \(Toolbox.shapes.joined(separator: ", ")).")
         }
+        // Icons are dragged with the real pointer; it goes back where it was after.
+        let back = Input.location
+        defer { if Input.ownPointer { Input.move(to: back) } }
         if shape == "restore" { return try Toolbox.restoreDesktop() }
         var items: [(label: String, point: CGPoint)] = []
         if let targets = args["items"] as? [Any], !targets.isEmpty {
@@ -44,11 +47,10 @@ extension Toolbox {
             let best = free.min { hypot(spots[$0].x - item.point.x, spots[$0].y - item.point.y)
                 < hypot(spots[$1].x - item.point.x, spots[$1].y - item.point.y) }!
             free.removeAll { $0 == best }
-            Overlay.shared.point(item.point, click: true)
             // Not the middle: video icons show a play button there that eats the press.
             let grab = CGVector(dx: -14, dy: -14)
             Input.drag(from: CGPoint(x: item.point.x + grab.dx, y: item.point.y + grab.dy),
-                       to: CGPoint(x: spots[best].x + grab.dx, y: spots[best].y + grab.dy))
+                       to: CGPoint(x: spots[best].x + grab.dx, y: spots[best].y + grab.dy), restore: false)
             moved += 1
             usleep(120_000)
         }
@@ -77,7 +79,7 @@ extension Toolbox {
             guard let row = rows.first(where: { $0["name"] as? String == icon.label }),
                 let x = row["x"] as? Double, let y = row["y"] as? Double
             else { continue }
-            Input.drag(from: CGPoint(x: icon.point.x - 14, y: icon.point.y - 14), to: CGPoint(x: x - 14, y: y - 14))
+            Input.drag(from: CGPoint(x: icon.point.x - 14, y: icon.point.y - 14), to: CGPoint(x: x - 14, y: y - 14), restore: false)
             moved += 1
             usleep(120_000)
         }
