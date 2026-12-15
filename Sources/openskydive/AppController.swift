@@ -40,6 +40,19 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
 
     /// Opening the app is asking for a session, once it is set up.
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // OPENSKYDIVE_PREVIEW_REPLIES="first|second": shows the capsule with
+        // those replies and no session, to look at the UI.
+        if let preview = ProcessInfo.processInfo.environment["OPENSKYDIVE_PREVIEW_REPLIES"] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [self] in
+            hud.show(label: "")
+            hud.state(.live, label: "")
+            for reply in preview.split(separator: "|") {
+                hud.add("model", String(reply))
+                hud.add("turn", "")
+            }
+            }
+            return
+        }
         if !Onboarding.needed && Settings.makeProvider() != nil { startSession() }
     }
 
