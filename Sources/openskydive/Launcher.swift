@@ -20,7 +20,7 @@ enum Launcher {
                 if waitFront(target) { return "from the Dock" }
             }
         }
-        let name = target.names.first(where: { !$0.contains(".") || $0.contains(" ") }) ?? app
+        guard let name = target.names.first(where: { !$0.contains(".") || $0.contains(" ") }) else { return nil }
         do {
             try Input.press("cmd+space")
             usleep(350_000)
@@ -40,12 +40,18 @@ enum Launcher {
     static func resolve(_ app: String) -> Target {
         let bare = app.hasSuffix(".app") ? String(app.dropLast(4)) : app
         let looksBundle = bare.contains(".") && !bare.contains(" ")
+        let dirs = ["/Applications", "/System/Applications", "/System/Applications/Utilities",
+                    NSHomeDirectory() + "/Applications", "/Applications/Utilities"]
         var url: URL?
         if looksBundle {
             url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bare)
+            // A guessed bundle id ("com.bytedance.lark.standalone"): try its words as names.
+            if url == nil {
+                let skip: Set<String> = ["com", "net", "org", "io", "app", "macos", "mac", "osx", "desktop", "standalone", "client"]
+                let words = bare.split(separator: ".").dropFirst(2).map(String.init).filter { !skip.contains($0.lowercased()) }
+                url = words.lazy.compactMap { installed(named: $0, in: dirs) }.first
+            }
         } else {
-            let dirs = ["/Applications", "/System/Applications", "/System/Applications/Utilities",
-                        NSHomeDirectory() + "/Applications", "/Applications/Utilities"]
             url = dirs.map { URL(fileURLWithPath: "\($0)/\(bare).app") }
                 .first { FileManager.default.fileExists(atPath: $0.path) }
             if url == nil { url = installed(named: bare, in: dirs) }
@@ -53,12 +59,14 @@ enum Launcher {
                 $0.localizedName?.lowercased() == bare.lowercased()
             }) { url = running.bundleURL }
         }
-        var names = [bare]
+        var names = looksBundle ? [] : [bare]
         var bundleID = looksBundle ? bare : nil
         if let url {
             let display = FileManager.default.displayName(atPath: url.path)
             names.insert(display.hasSuffix(".app") ? String(display.dropLast(4)) : display, at: 0)
             names.append(url.deletingPathExtension().lastPathComponent)
+            let info = Bundle(url: url)?.infoDictionary ?? [:]
+            names += [info["CFBundleDisplayName"], info["CFBundleName"]].compactMap { $0 as? String }
             bundleID = Bundle(url: url)?.bundleIdentifier ?? bundleID
         }
         return Target(url: url, bundleID: bundleID, names: names)
@@ -144,6 +152,12 @@ enum Launcher {
             if let front = NSWorkspace.shared.frontmostApplication {
                 if let id = target.bundleID, front.bundleIdentifier == id { return true }
                 if let name = front.localizedName?.lowercased(), names.contains(name) { return true }
+                // Some apps run a process with another id from inside their bundle.
+                if let url = target.url?.standardizedFileURL.path, let path = front.bundleURL?.standardizedFileURL.path,
+                    path == url || path.hasPrefix(url + "/")
+                {
+                    return true
+                }
             }
             usleep(100_000)
         }

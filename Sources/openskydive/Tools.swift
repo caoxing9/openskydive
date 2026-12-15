@@ -59,7 +59,7 @@ final class Toolbox {
         "amount": ["type": "integer", "description": "scroll: lines (default 5)."],
         "from": target,
         "to": target,
-        "app": ["type": "string", "description": "open: app name or bundle id."],
+        "app": ["type": "string", "description": "open: the app's name as the person says it or as it shows on screen (飞书, 微信, Safari). Never guess a bundle id."],
         "url": ["type": "string", "description": "open: a URL or file path."],
         "ms": ["type": "integer", "description": "wait: milliseconds."],
         "role": ["type": "string", "description": "wait_for: only elements of this role."],
@@ -108,7 +108,7 @@ final class Toolbox {
             tool("scroll", "Scroll at a target (default: the focused window).",
                 pick(["target", "direction", "amount"]).merging(after) { a, _ in a }, ["direction"]),
             tool("drag", "Drag from one target to another.", pick(["from", "to"]).merging(after) { a, _ in a }, ["from", "to"]),
-            tool("open", "Open an app (name or bundle id), a URL or a file, and bring it to the front.",
+            tool("open", "Open an app by its name (clicks its Dock icon, else Spotlight), a URL or a file, and bring it to the front.",
                 pick(["app", "url"]).merging(after) { a, _ in a }),
             tool(
                 "find", "Find elements by text in the front app without a full observe; returns ids to aim at.",
@@ -450,7 +450,9 @@ final class Toolbox {
             return "opened \(app) \(how)"
         }
         var arguments: [String] = []
-        if let app, !app.isEmpty {
+        if let app, !app.isEmpty, let found = Launcher.resolve(app).url {
+            arguments += ["-a", found.path]
+        } else if let app, !app.isEmpty {
             let isBundle = app.contains(".") && !app.contains(" ") && !app.hasSuffix(".app")
             arguments += [isBundle ? "-b" : "-a", app]
         }

@@ -152,7 +152,8 @@ final class LiveSession {
             let result = self.toolbox.call(name, args)
             var text = result.text
             if text.count > 12_000 { text = String(text.prefix(12_000)) + "\n…(cut)" }
-            if result.isError { self.onLine?("error", Outline.clean(text, 300)) }
+            // A failed step goes back to the model, which tries another way;
+            // the person only hears how it ends.
             warn("[result] \(name): \(Outline.clean(text, 300))")
             // The new screen goes first, so the model sees it with the result.
             self.lock.lock()
