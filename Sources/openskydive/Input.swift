@@ -84,8 +84,57 @@ enum Input {
         }
     }
 
+    /// The agent has a pointer of its own, drawn by Overlay, and its clicks
+    /// and scrolls go straight to the app under it, so the person's mouse
+    /// stays where they left it (as Skydive does). OPENSKYDIVE_POINTER=real
+    /// moves the real pointer instead.
+    static let ownPointer = ProcessInfo.processInfo.environment["OPENSKYDIVE_POINTER"] != "real"
+
+    /// What Accessibility finds under a point that can be pressed: the
+    /// element itself or one of its parents (a link around its text).
+    static func pressable(at point: CGPoint) -> AXUIElement? {
+        var hit: AXUIElement?
+        guard AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(point.x), Float(point.y), &hit) == .success
+        else { return nil }
+        let roles: Set<String> = [
+            kAXButtonRole, "AXLink", kAXCheckBoxRole, kAXRadioButtonRole, kAXMenuItemRole, kAXMenuButtonRole,
+            kAXPopUpButtonRole, "AXTab", kAXDisclosureTriangleRole, "AXMenuBarItem", "AXDockItem",
+        ]
+        var element = hit
+        for _ in 0..<4 {
+            guard let e = element else { return nil }
+            var role: CFTypeRef?
+            AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &role)
+            if let role = role as? String, roles.contains(role), AX.actions(e).contains(kAXPressAction) { return e }
+            var parent: CFTypeRef?
+            AXUIElementCopyAttributeValue(e, kAXParentAttribute as CFString, &parent)
+            element = parent.map { $0 as! AXUIElement }
+        }
+        return nil
+    }
+
     static func click(at point: CGPoint, button: Button = .left, count: Int = 1, flags: CGEventFlags = []) {
+        if ownPointer {
+            Overlay.shared.point(point, click: false)
+            // A plain click on something pressable: press it, the mouse stays put.
+            if button == .left, count == 1, flags.isEmpty, let element = pressable(at: point) {
+                let error = AXUIElementPerformAction(element, kAXPressAction as CFString)
+                if error == .success || error == .cannotComplete { return }
+            }
+            // Anything else needs a real click: the pointer goes there for an
+            // instant and straight back to where the person left it.
+            let back = location
+            realClick(at: point, button: button, count: count, flags: flags)
+            usleep(20_000)
+            move(to: back)
+            return
+        }
         glide(to: point)
+        realClick(at: point, button: button, count: count, flags: flags)
+    }
+
+    private static func realClick(at point: CGPoint, button: Button, count: Int, flags: CGEventFlags) {
+        move(to: point)
         for n in 1...max(1, count) {
             let down = CGEvent(mouseEventSource: source, mouseType: button.down, mouseCursorPosition: point, mouseButton: button.cg)
             let up = CGEvent(mouseEventSource: source, mouseType: button.up, mouseCursorPosition: point, mouseButton: button.cg)
@@ -98,20 +147,38 @@ enum Input {
         }
     }
 
-    static func drag(from start: CGPoint, to end: CGPoint) {
+    /// Drags need the real pointer. With `restore` it goes back to where the
+    /// person left it afterwards.
+    static func drag(from start: CGPoint, to end: CGPoint, restore: Bool = true) {
+        let back = location
+        Overlay.shared.hideCursor()
         glide(to: start)
         post(CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: start, mouseButton: .left))
         usleep(60_000)
         glide(to: end, dragging: true)
         usleep(60_000)
         post(CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: end, mouseButton: .left))
+        if restore, ownPointer {
+            usleep(80_000)
+            move(to: back)
+        }
     }
 
     /// Scrolls by lines; positive `dy` scrolls the content down (reveals what is below).
     static func scroll(at point: CGPoint?, dx: Int, dy: Int) {
-        if let point { glide(to: point) }
         let event = CGEvent(
             scrollWheelEvent2Source: source, units: .line, wheelCount: 2, wheel1: Int32(-dy), wheel2: Int32(-dx), wheel3: 0)
+        if ownPointer, let point {
+            Overlay.shared.point(point, click: false)
+            event?.location = point
+            let back = location
+            move(to: point)
+            post(event)
+            usleep(20_000)
+            move(to: back)
+            return
+        }
+        if let point { glide(to: point) }
         if let point { event?.location = point }
         post(event)
     }

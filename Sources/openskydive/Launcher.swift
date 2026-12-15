@@ -16,7 +16,8 @@ enum Launcher {
             running.activate()
             if waitFront(target, from: nil) { return "(it was already open)" }
         }
-        if let item = dockItem(target) {
+        // An auto-hidden Dock needs the real pointer at the edge: not with a pointer of our own.
+        if let item = dockItem(target), !(Input.ownPointer && dockHides) {
             var frame = AX.frame(item)
             if frame.map(onScreen) != true || dockHides {
                 revealDock()

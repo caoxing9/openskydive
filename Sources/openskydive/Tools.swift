@@ -344,9 +344,7 @@ final class Toolbox {
             let from = try resolve(args["from"])
             let to = try resolve(args["to"])
             guard let a = from.point, let b = to.point else { throw ToolError("drag needs targets with a position.") }
-            Overlay.shared.point(a, click: true)
             Input.drag(from: a, to: b)
-            Overlay.shared.point(b, click: true)
             return "dragged \(from.label) to \(to.label)"
         case "open":
             return try open(args)
@@ -370,11 +368,12 @@ final class Toolbox {
         let flags = try modifiers(args["modifiers"])
         if let p = r.point { Overlay.shared.point(p, click: true) }
 
-        // Click with the real mouse, like a person would, so it can be followed
-        // on screen. Accessibility's press is the fallback for controls that
-        // have no position (or when OPENSKYDIVE_GLIDE=0 asks for speed).
+        // The agent's pointer has gone there and rippled; a control that can be
+        // pressed is pressed through Accessibility, anything else gets a click.
+        // With the real pointer (OPENSKYDIVE_POINTER=real) it clicks, like a
+        // person would, and pressing is the fallback.
         if let element = r.element, let info = r.info, button == .left, count == 1, flags.isEmpty,
-            r.point == nil || !Input.glides,
+            r.point == nil || !Input.glides || Input.ownPointer,
             Toolbox.pressable.contains(info.kind), AX.actions(element).contains(kAXPressAction)
         {
             let error = AXUIElementPerformAction(element, kAXPressAction as CFString)
@@ -417,7 +416,7 @@ final class Toolbox {
     private func focus(_ r: Resolved) throws {
         if let p = r.point { Overlay.shared.point(p, click: true) }
         if let element = r.element, let info = r.info, Toolbox.textInputs.contains(info.kind),
-            r.point == nil || !Input.glides
+            r.point == nil || !Input.glides || Input.ownPointer
         {
             AXUIElementSetAttributeValue(element, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             if let pid = AX.frontmost?.processIdentifier, let now = AX.focusedElement(AX.application(pid)),
