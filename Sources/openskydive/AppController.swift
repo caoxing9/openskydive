@@ -50,6 +50,8 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
                 hud.add("model", String(reply))
                 hud.add("turn", "")
             }
+            // And what it looks like while it thinks.
+            hud.add("you", "")
             }
             return
         }
