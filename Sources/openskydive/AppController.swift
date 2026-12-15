@@ -165,58 +165,32 @@ final class AppController: NSObject, NSTextFieldDelegate {
     @objc private func setKey() {
         let provider = Settings.provider
         let name = provider == "openai" ? "OpenAI" : "Gemini"
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "\(name) API key"
-        alert.informativeText = "Kept in your login keychain. Live sessions are billed by \(name) to this key."
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.placeholderString = provider == "openai" ? "sk-…" : "Paste your Gemini API key"
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        if alert.runModal() == .alertFirstButtonReturn {
-            Keychain.set(provider, field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines))
+        KeyPrompt.ask(
+            title: "\(name) API key",
+            message: "Kept in your login keychain. Live sessions are billed by \(name) to this key.",
+            placeholder: provider == "openai" ? "sk-…" : "Paste your Gemini API key", secure: true
+        ) { value in
+            Keychain.set(provider, value)
+            warn("\(provider) key \(value.isEmpty ? "cleared" : "saved")")
         }
     }
-
     @objc private func setModel() {
         let provider = Settings.provider
         let fallback =
             provider == "openai" ? OpenAIRealtime.defaultModel
             : provider == "local" ? "qwen3-vl:30b" : GeminiLive.defaultModel
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "Model id"
-        alert.informativeText = "Leave empty for the default (\(fallback))."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.stringValue = Settings.model(for: provider) ?? ""
-        field.placeholderString = fallback
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn {
-            Settings.setModel(field.stringValue.trimmingCharacters(in: .whitespaces), for: provider)
-        }
+        KeyPrompt.ask(
+            title: "Model id", message: "Leave empty for the default (\(fallback)).", placeholder: fallback,
+            value: Settings.model(for: provider) ?? "", secure: false
+        ) { value in Settings.setModel(value, for: provider) }
     }
-
     @objc private func setServer() {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "Local model server"
-        alert.informativeText =
-            "Any OpenAI-compatible endpoint. Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1. Leave empty for Ollama."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.stringValue = Settings.localEndpoint ?? ""
-        field.placeholderString = "http://localhost:11434/v1"
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn {
-            Settings.localEndpoint = field.stringValue.trimmingCharacters(in: .whitespaces)
-        }
+        KeyPrompt.ask(
+            title: "Local model server",
+            message: "Any OpenAI-compatible endpoint. Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1.",
+            placeholder: "http://localhost:11434/v1", value: Settings.localEndpoint ?? "", secure: false
+        ) { value in Settings.localEndpoint = value }
     }
-
     @objc private func pickLanguage(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         Settings.speechLocale = Locale(identifier: id)
@@ -251,6 +225,25 @@ final class AppController: NSObject, NSTextFieldDelegate {
 /// A panel that can take typing without making the app active.
 final class KeyPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    /// The app stays inactive, so the Edit menu may not see ⌘V and friends:
+    /// handle them here.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if flags == .command || flags == [.command, .shift], let key = event.charactersIgnoringModifiers?.lowercased() {
+            let action: Selector?
+            switch key {
+            case "v": action = #selector(NSText.paste(_:))
+            case "c": action = #selector(NSText.copy(_:))
+            case "x": action = #selector(NSText.cut(_:))
+            case "a": action = #selector(NSText.selectAll(_:))
+            case "z": action = flags.contains(.shift) ? Selector(("redo:")) : Selector(("undo:"))
+            default: action = nil
+            }
+            if let action, NSApp.sendAction(action, to: nil, from: self) { return true }
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 }
 
 /// The floating transcript at the bottom of the screen.
