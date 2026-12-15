@@ -289,6 +289,47 @@ final class Toolbox {
 
     // MARK: Act
 
+    /// Told what each step is about to do, in words for the person (the
+    /// live capsule's status line shows it).
+    static var progress: ((String) -> Void)?
+
+    /// A step as the person would say it: "点击 发送", "输入“你好”".
+    static func saying(_ action: String, _ a: JSON) -> String {
+        func what(_ value: Any?) -> String? {
+            guard let value else { return nil }
+            let text = "\(value)".trimmingCharacters(in: .whitespacesAndNewlines)
+            // Ids (e12) and coordinates mean nothing to a person.
+            if text.isEmpty || text.range(of: #"^e\d+$"#, options: .regularExpression) != nil
+                || text.range(of: #"^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$"#, options: .regularExpression) != nil
+            {
+                return nil
+            }
+            // "button:Save" → "Save".
+            if let colon = text.firstIndex(of: ":"), !text[..<colon].contains(" "), text[..<colon].count < 14 {
+                return Outline.clean(String(text[text.index(after: colon)...]), 24)
+            }
+            return Outline.clean(text, 24)
+        }
+        let target = what(a["target"])
+        switch action {
+        case "click": return target.map { L("Clicking \($0)", "点击 \($0)") } ?? L("Clicking", "点击")
+        case "type": return what(a["text"]).map { L("Typing “\($0)”", "输入“\($0)”") } ?? L("Typing", "输入")
+        case "key": return L("Pressing \(a["keys"] ?? "")", "按 \(a["keys"] ?? "")")
+        case "open":
+            let name = what(a["app"]) ?? what(a["url"]) ?? ""
+            return L("Opening \(name)", "打开 \(name)")
+        case "scroll": return L("Scrolling", "滚动")
+        case "drag": return L("Dragging", "拖动")
+        case "wait", "wait_for": return L("Waiting", "等待")
+        case "observe", "find", "screenshot": return L("Looking at the screen", "查看屏幕")
+        case "arrange": return L("Arranging the desktop", "排列桌面图标")
+        case "act":
+            let first = (a["steps"] as? [JSON])?.first
+            return first.map { saying($0["action"] as? String ?? "", $0) } ?? L("Working", "操作中")
+        default: return L("Working", "操作中")
+        }
+    }
+
     private func act(_ args: JSON) throws -> ToolResult {
         guard let steps = args["steps"] as? [JSON], !steps.isEmpty else { throw ToolError("act needs steps.") }
         Overlay.shared.active()
@@ -302,6 +343,7 @@ final class Toolbox {
                 break
             }
             let action = step["action"] as? String ?? ""
+            Toolbox.progress?(Toolbox.saying(action, step))
             do {
                 let done = try perform(action, step)
                 log.append("\(i + 1). \(done)")

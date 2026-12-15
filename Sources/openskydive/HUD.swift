@@ -211,10 +211,14 @@ final class HUD: NSObject, NSTextFieldDelegate {
     }
 
     private var thinkingShown = false
+    private var statusPanel: NSPanel?
+    private let statusLabel = NSTextField(labelWithString: "")
+    private var statusMark: CALayer?
 
-    /// The orb under the capsule while it thinks; replies step down for it.
+    /// Thinking or working: the status line is up; replies step down for it.
     private func think(_ on: Bool) {
-        Overlay.shared.thinking(on, at: thinkingSpot)
+        if on { status(statusLabel.stringValue.isEmpty || !thinkingShown ? L("Thinking…", "思考中…") : nil) }
+        else { status(nil) }
         guard thinkingShown != on else { return }
         thinkingShown = on
         if let captionPanel, captionPanel.isVisible, !captionText.isEmpty || !earlier.isEmpty {
@@ -222,14 +226,52 @@ final class HUD: NSObject, NSTextFieldDelegate {
         }
     }
 
-    /// Just under the capsule, where the agent's cloud waits while it thinks
-    /// (top-left global coordinates).
-    private var thinkingSpot: CGPoint? {
-        guard let pill, let primary = NSScreen.screens.first else { return nil }
-        let x = pill.frame.minX + inset + capsule.width / 2
-        // Right under the capsule: the replies make way for it.
-        let y = pill.frame.minY + margin - 22
-        return CGPoint(x: x, y: primary.frame.maxY - y)
+    /// The status line under the capsule, as Skydive's: a small glass pill
+    /// with Aries's circle being cast and what is happening now ("思考中…",
+    /// "点击 发送"). nil hides it; a nil text while up keeps the last one.
+    private func status(_ text: String?) {
+        guard let pill else { return }
+        guard text != nil || thinkingShown || statusPanel?.isVisible == true else { return }
+        if text == nil && !thinkingShown {
+            statusPanel?.orderOut(nil)
+            statusLabel.stringValue = ""
+            return
+        }
+        if statusPanel == nil {
+            let panel = HUD.panel(NSSize(width: 160, height: 30))
+            panel.ignoresMouseEvents = true
+            panel.hasShadow = false
+            statusPanel = panel
+            statusLabel.font = .systemFont(ofSize: 13, weight: .medium)
+            statusLabel.textColor = .labelColor
+            statusLabel.lineBreakMode = .byTruncatingTail
+        }
+        guard let panel = statusPanel else { return }
+        if let text { statusLabel.stringValue = text }
+        let height: CGFloat = 30
+        let textWidth = min(320, ceil(statusLabel.intrinsicContentSize.width))
+        let size = NSSize(width: 34 + textWidth + 14, height: height)
+        let (outer, content) = HUD.glass(size, radius: height / 2)
+        content.wantsLayer = true
+        statusLabel.removeFromSuperview()
+        statusLabel.frame = NSRect(x: 34, y: (height - 17) / 2, width: textWidth + 4, height: 17)
+        content.addSubview(statusLabel)
+        let mark = statusMark ?? {
+            let m = Overlay.pointer()
+            m.opacity = 1
+            Overlay.show(arrow: false, on: m)
+            if let orb = m.sublayers?.first(where: { $0.name == "orb" }) { Overlay.cast(orb, thinking: true) }
+            m.setAffineTransform(CGAffineTransform(scaleX: 0.72, y: 0.72))
+            return m
+        }()
+        statusMark = mark
+        mark.removeFromSuperlayer()
+        mark.position = CGPoint(x: 17, y: height / 2)
+        content.layer?.addSublayer(mark)
+        panel.contentView = outer
+        let x = pill.frame.minX + inset + capsule.width / 2 - size.width / 2
+        panel.setFrame(NSRect(x: x, y: pill.frame.minY + margin - 8 - height, width: size.width, height: height), display: true)
+        panel.orderFrontRegardless()
     }
 
     func controlTextDidChange(_ obj: Notification) { relayout() }
@@ -301,6 +343,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         else { return }
         let before = pill.frame.origin
         place()
+        if statusPanel?.isVisible == true { status(nil) }
         // The replies go along, staying under it.
         if let captionPanel, captionPanel.isVisible {
             captionPanel.setFrameOrigin(NSPoint(x: captionPanel.frame.minX + pill.frame.minX - before.x,
@@ -421,6 +464,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         case "tool":
             lastWho = "tool"
             working(true)
+            status(text)
         case "error":
             lastWho = "error"
             showCaption(text, color: .systemRed)
@@ -512,7 +556,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
 
         // Under the capsule, a little in from its left end, kept on its screen.
         // The thinking orb comes first, right under the capsule; replies go below it.
-        let below: CGFloat = thinkingShown ? 40 : 6
+        let below: CGFloat = thinkingShown ? 46 : 6
         var origin = NSPoint(x: pill.frame.minX + inset + 24, y: pill.frame.minY + margin - below - height)
         if let f = pill.screen?.visibleFrame {
             origin.x = min(max(origin.x, f.minX + 8), f.maxX - width - 8)
@@ -556,6 +600,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
             self?.follow = nil
             self?.typing?.invalidate()
             self?.typing = nil
+            self?.statusPanel?.orderOut(nil)
             self?.pill?.orderOut(nil)
             self?.captionPanel?.orderOut(nil)
         }
