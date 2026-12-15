@@ -1,5 +1,5 @@
-// Renders App/AppIcon.icns: the agent's arrow in its gradient, with the
-// thinking orb, on a deep indigo tile. Run: swift scripts/make-icon.swift
+// Renders App/AppIcon.icns in Aries's look (its icon's night tile and neon):
+// the agent's arrow, pointing into Aries's magic circle in small. Run: swift scripts/make-icon.swift
 import AppKit
 
 func render(_ size: CGFloat) -> NSBitmapImageRep {
@@ -25,25 +25,23 @@ func render(_ size: CGFloat) -> NSBitmapImageRep {
     ctx.addPath(tilePath)
     ctx.clip()
     let space = CGColorSpaceCreateDeviceRGB()
+    // Aries's tile: #121838 at the heart to #04050d at the edge.
     let bg = CGGradient(colorsSpace: space, colors: [
-        NSColor(calibratedRed: 0.17, green: 0.13, blue: 0.36, alpha: 1).cgColor,
-        NSColor(calibratedRed: 0.07, green: 0.06, blue: 0.16, alpha: 1).cgColor,
-    ] as CFArray, locations: [0, 1])!
-    ctx.drawLinearGradient(bg, start: CGPoint(x: 300, y: 924), end: CGPoint(x: 724, y: 100), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
-    // A soft violet glow behind the arrow.
-    let glow = CGGradient(colorsSpace: space, colors: [
-        NSColor(calibratedRed: 0.49, green: 0.30, blue: 0.98, alpha: 0.45).cgColor,
-        NSColor(calibratedRed: 0.49, green: 0.30, blue: 0.98, alpha: 0).cgColor,
-    ] as CFArray, locations: [0, 1])!
-    ctx.drawRadialGradient(glow, startCenter: CGPoint(x: 470, y: 560), startRadius: 0,
-                           endCenter: CGPoint(x: 470, y: 560), endRadius: 380, options: [])
+        NSColor(srgbRed: 0.071, green: 0.094, blue: 0.220, alpha: 1).cgColor,
+        NSColor(srgbRed: 0.035, green: 0.047, blue: 0.122, alpha: 1).cgColor,
+        NSColor(srgbRed: 0.016, green: 0.020, blue: 0.051, alpha: 1).cgColor,
+    ] as CFArray, locations: [0, 0.6, 1])!
+    ctx.drawRadialGradient(bg, startCenter: CGPoint(x: 512, y: 560), startRadius: 0,
+                           endCenter: CGPoint(x: 512, y: 560), endRadius: 700, options: [.drawsAfterEndLocation])
     ctx.restoreGState()
 
+    // Aries's neon: #ff4fc8 → #ff6fae → #38e1ff.
     let colors = [
-        NSColor(calibratedRed: 0.62, green: 0.45, blue: 1.00, alpha: 1).cgColor,
-        NSColor(calibratedRed: 0.30, green: 0.58, blue: 1.00, alpha: 1).cgColor,
-        NSColor(calibratedRed: 0.95, green: 0.45, blue: 0.84, alpha: 1).cgColor,
+        NSColor(srgbRed: 1.00, green: 0.31, blue: 0.78, alpha: 1).cgColor,
+        NSColor(srgbRed: 1.00, green: 0.44, blue: 0.68, alpha: 1).cgColor,
+        NSColor(srgbRed: 0.22, green: 0.88, blue: 1.00, alpha: 1).cgColor,
     ] as CFArray
+    let pinkGlow = NSColor(srgbRed: 1.00, green: 0.31, blue: 0.78, alpha: 0.9).cgColor
     let brand = CGGradient(colorsSpace: space, colors: colors, locations: [0, 0.55, 1])!
 
     // The arrow (same shape as the pointer), tip up and left.
@@ -56,7 +54,7 @@ func render(_ size: CGFloat) -> NSBitmapImageRep {
     }
     arrow.closeSubpath()
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: -10), blur: 24, color: NSColor.black.withAlphaComponent(0.45).cgColor)
+    ctx.setShadow(offset: .zero, blur: 60, color: pinkGlow)
     ctx.addPath(arrow)
     ctx.setLineWidth(34)
     ctx.setLineJoin(.round)
@@ -71,25 +69,29 @@ func render(_ size: CGFloat) -> NSBitmapImageRep {
     ctx.drawLinearGradient(brand, start: CGPoint(x: box.minX, y: box.maxY), end: CGPoint(x: box.maxX, y: box.minY), options: [])
     ctx.restoreGState()
 
-    // The orb: a gradient ring round a white core, down and to the right.
-    let c = CGPoint(x: 700, y: 305), r: CGFloat = 88, w: CGFloat = 30
+    // Aries's magic circle in small: two rings and the {8/3} star, in neon, glowing.
+    let c = CGPoint(x: 712, y: 300), r: CGFloat = 112
+    let circle = CGMutablePath()
+    circle.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+    circle.addEllipse(in: CGRect(x: c.x - r * 0.86, y: c.y - r * 0.86, width: r * 1.72, height: r * 1.72))
+    let sr = r * 0.74
+    for i in 0...8 {
+        let a = (90 - CGFloat((i * 3) % 8) * 45) * .pi / 180
+        let q = CGPoint(x: c.x + cos(a) * sr, y: c.y + sin(a) * sr)
+        if i == 0 { circle.move(to: q) } else { circle.addLine(to: q) }
+    }
+    let lines = circle.copy(strokingWithWidth: 13, lineCap: .round, lineJoin: .round, miterLimit: 2)
     ctx.saveGState()
-    ctx.setShadow(offset: CGSize(width: 0, height: 0), blur: 40, color: NSColor(calibratedRed: 0.55, green: 0.4, blue: 1, alpha: 0.9).cgColor)
-    ctx.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-    ctx.setFillColor(NSColor.white.withAlphaComponent(0.12).cgColor)
+    ctx.setShadow(offset: .zero, blur: 40, color: pinkGlow)
+    ctx.addPath(lines)
+    ctx.setFillColor(NSColor.white.withAlphaComponent(0.6).cgColor)
     ctx.fillPath()
     ctx.restoreGState()
     ctx.saveGState()
-    let ring = CGMutablePath()
-    ring.addEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-    ctx.addPath(ring.copy(strokingWithWidth: w, lineCap: .round, lineJoin: .round, miterLimit: 1))
+    ctx.addPath(lines)
     ctx.clip()
     ctx.drawLinearGradient(brand, start: CGPoint(x: c.x - r, y: c.y + r), end: CGPoint(x: c.x + r, y: c.y - r), options: [])
     ctx.restoreGState()
-    let core: CGFloat = r - w / 2 - 22
-    ctx.addEllipse(in: CGRect(x: c.x - core, y: c.y - core, width: core * 2, height: core * 2))
-    ctx.setFillColor(NSColor.white.cgColor)
-    ctx.fillPath()
 
     NSGraphicsContext.restoreGraphicsState()
     return rep
