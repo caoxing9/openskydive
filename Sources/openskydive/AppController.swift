@@ -88,9 +88,37 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
     }
 
     private func setIcon(live: Bool) {
-        let name = live ? "cursorarrow.motionlines" : "cursorarrow.rays"
-        item.button?.image = NSImage(systemSymbolName: name, accessibilityDescription: "OpenSkydive")
-        item.button?.contentTintColor = live ? .systemPurple : nil
+        item.button?.image = AppController.statusIcon(live: live)
+        item.button?.contentTintColor = nil
+    }
+
+    /// The menu bar mark, from the app icon: the arrow and the orb's ring,
+    /// as a template so it follows the menu bar. The arrow fills in while a
+    /// session runs.
+    static func statusIcon(live: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
+            let pts: [(CGFloat, CGFloat)] = [(0, 0), (0, 21), (4.8, 16.4), (8.3, 24.2), (11.7, 22.7), (8.3, 15.1), (14.8, 15.1)]
+            let k: CGFloat = 0.58, ox: CGFloat = 3, oy: CGFloat = 1.5
+            let arrow = NSBezierPath()
+            for (i, p) in pts.enumerated() {
+                let q = NSPoint(x: ox + p.0 * k, y: oy + p.1 * k)
+                if i == 0 { arrow.move(to: q) } else { arrow.line(to: q) }
+            }
+            arrow.close()
+            arrow.lineJoinStyle = .round
+            arrow.lineWidth = 1.4
+            NSColor.black.setStroke()
+            NSColor.black.setFill()
+            if live { arrow.fill() }
+            arrow.stroke()
+            let ring = NSBezierPath(ovalIn: NSRect(x: 11.2, y: 11.2, width: 5.6, height: 5.6))
+            ring.lineWidth = 1.5
+            ring.stroke()
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "OpenSkydive"
+        return image
     }
 
     private func rebuildMenu() {
