@@ -12,7 +12,10 @@ final class HUD: NSObject, NSTextFieldDelegate {
 
     private var pill: KeyPanel?
     private var stopButton: StopButton?
+    /// The newest reply was closed: hidden until the next one.
     private var bubbleClosed = false
+    private var captionText = ""
+    private var captionColor = NSColor.labelColor
     private var captionPanel: NSPanel?
     private var captionGlass: NSView?
     private let field = NSTextField()
@@ -334,9 +337,11 @@ final class HUD: NSObject, NSTextFieldDelegate {
 
     /// What the model says, as Skydive shows it: white bubbles stacked
     /// under the capsule, the newest at the bottom, several lines at most,
-    /// with a close button on the corner once they grow.
+    /// each with its own close button that shows on hover.
     private func showCaption(_ text: String, color: NSColor) {
-        guard let captionPanel, let pill, !bubbleClosed else { return }
+        guard let captionPanel, let pill else { return }
+        captionText = text
+        captionColor = color
         captionFade?.cancel()
         let font = NSFont.systemFont(ofSize: 17, weight: .regular)
         let maxWidth: CGFloat = 460, padX: CGFloat = 20, padY: CGFloat = 12, gap: CGFloat = 8, corner: CGFloat = 10
@@ -347,11 +352,17 @@ final class HUD: NSObject, NSTextFieldDelegate {
             // Long speech keeps its newest part.
             return t.count > 600 ? "…" + String(t.suffix(600)) : t
         }
-        let lines = (earlier.map { (trimmed($0), NSColor.black, 3) } + [(trimmed(text), color == .labelColor ? .black : color, 12)])
-            .filter { !$0.0.isEmpty }
+        // Which: an index into `earlier`, or -1 for the newest.
+        var lines = earlier.enumerated().map { (trimmed($0.element), NSColor.black, 3, $0.offset) }
+        if !bubbleClosed { lines.append((trimmed(text), color == .labelColor ? .black : color, 12, -1)) }
+        lines = lines.filter { !$0.0.isEmpty }
+        guard !lines.isEmpty else {
+            captionPanel.orderOut(nil)
+            return
+        }
         var bubbles: [(NSView, NSSize)] = []
-        for (line, tint, maxLines) in lines {
-            let label = line == lines.last?.0 ? caption : NSTextField(labelWithString: "")
+        for (line, tint, maxLines, which) in lines {
+            let label = which == -1 ? caption : NSTextField(labelWithString: "")
             label.removeFromSuperview()
             label.font = font
             label.textColor = tint
@@ -378,31 +389,29 @@ final class HUD: NSObject, NSTextFieldDelegate {
             body.layer?.shadowOffset = CGSize(width: 0, height: -2)
             label.frame = NSRect(x: padX, y: padY, width: size.width - padX * 2, height: textHeight)
             body.addSubview(label)
-            bubbles.append((body, size))
-        }
-        guard !bubbles.isEmpty else { return }
-        let shadowRoom: CGFloat = 12
-        let width = bubbles.map(\.1.width).max()! + corner + shadowRoom
-        let height = bubbles.map(\.1.height).reduce(0, +) + gap * CGFloat(bubbles.count - 1) + corner + shadowRoom
-        let root = HoverView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-        var top = height - corner
-        for (body, size) in bubbles {
-            body.frame.origin = NSPoint(x: corner, y: top - size.height)
-            root.addSubview(body)
-            top -= size.height + gap
-        }
-        if bubbles.last!.1.height > 50 || bubbles.count > 1 {
-            let close = CloseButton(frame: NSRect(x: 0, y: height - 22, width: 22, height: 22))
-            close.onPress = { [weak self] in
-                self?.bubbleClosed = true
-                self?.earlier = []
-                self?.captionPanel?.orderOut(nil)
-            }
-            root.addSubview(close)
+            // Each bubble has room on its corner for its own close button.
+            let holder = HoverView(frame: NSRect(x: 0, y: 0, width: size.width + corner, height: size.height + corner))
+            body.frame.origin = NSPoint(x: corner, y: 0)
+            holder.addSubview(body)
+            let close = CloseButton(frame: NSRect(x: 0, y: holder.frame.height - 22, width: 22, height: 22))
+            close.onPress = { [weak self] in self?.closeBubble(which) }
             close.alphaValue = 0
-            root.onHover = { [weak close] inside in
+            holder.addSubview(close)
+            holder.onHover = { [weak close] inside in
                 NSAnimationContext.runAnimationGroup { $0.duration = 0.15; close?.animator().alphaValue = inside ? 1 : 0 }
             }
+            bubbles.append((holder, holder.frame.size))
+        }
+        let shadowRoom: CGFloat = 12
+        let gapBetween = gap - corner
+        let width = bubbles.map(\.1.width).max()! + shadowRoom
+        let height = bubbles.map(\.1.height).reduce(0, +) + gapBetween * CGFloat(bubbles.count - 1) + shadowRoom
+        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        var top = height
+        for (holder, size) in bubbles {
+            holder.frame.origin = NSPoint(x: 0, y: top - size.height)
+            root.addSubview(holder)
+            top -= size.height + gapBetween
         }
         captionPanel.contentView = root
         captionPanel.ignoresMouseEvents = false
@@ -415,6 +424,18 @@ final class HUD: NSObject, NSTextFieldDelegate {
         captionPanel.setFrame(NSRect(origin: origin, size: NSSize(width: width, height: height)), display: true)
         captionPanel.alphaValue = 1
         captionPanel.orderFrontRegardless()
+    }
+
+    private func closeBubble(_ which: Int) {
+        if which == -1 {
+            bubbleClosed = true
+        } else if earlier.indices.contains(which) {
+            earlier.remove(at: which)
+        }
+        let top = captionPanel?.frame.maxY
+        showCaption(captionText, color: captionColor)
+        // The ones left stay where they were.
+        if let captionPanel, let top { captionPanel.setFrameOrigin(NSPoint(x: captionPanel.frame.minX, y: top - captionPanel.frame.height)) }
     }
 
     private func fadeCaption(after seconds: Double) {
