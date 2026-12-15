@@ -103,10 +103,10 @@ final class Onboarding: NSObject {
 
         switch next {
         case .accessibility:
-            hint.stringValue = "Drag this icon into the Accessibility list in System Settings, or switch OpenSkydive on there."
+            hint.stringValue = "Switch OpenSkydive on in the Accessibility list, or drag this icon into it."
             action.title = "Open Accessibility Settings"
         case .screen:
-            hint.stringValue = "Now drag it into the Screen Recording list. macOS will offer to reopen OpenSkydive; say yes."
+            hint.stringValue = "Switch OpenSkydive on in the Screen Recording list, or drag this icon into it. macOS will offer to reopen OpenSkydive; say yes."
             action.title = "Open Screen Recording Settings"
         case .done:
             hint.stringValue = "All set. Press ⌃⌥Space to start a session."
@@ -125,6 +125,17 @@ final class Onboarding: NSObject {
 
     private func openPane(_ step: Step) {
         opened = step
+        // Asking once puts OpenSkydive in the list (switched off), so a
+        // toggle is enough even without dragging.
+        switch step {
+        case .accessibility:
+            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+        case .screen:
+            _ = CGRequestScreenCaptureAccess()
+        case .done:
+            break
+        }
         let anchor: String
         switch step {
         case .accessibility: anchor = "Privacy_Accessibility"
@@ -162,6 +173,12 @@ final class DragIcon: NSView, NSDraggingSource {
     override func draw(_ dirtyRect: NSRect) {
         image.draw(in: bounds)
     }
+
+    // The panel moves by its background; the icon must not, or dragging it
+    // drags the window. And it takes the first click without the panel
+    // being active, since System Settings is.
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .openHand)
