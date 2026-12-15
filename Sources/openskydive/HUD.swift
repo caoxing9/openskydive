@@ -211,6 +211,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
     }
 
     private var thinkingShown = false
+    /// Whether the model has said anything since the last turn ended.
+    private var spokeThisTurn = false
     private var statusPanel: NSPanel?
     private let statusLabel = NSTextField(labelWithString: "")
     private var statusMark: CALayer?
@@ -445,12 +447,17 @@ final class HUD: NSObject, NSTextFieldDelegate {
         switch who {
         case "turn":
             lastWho = ""
+            spokeThisTurn = false
             working(false)
             field.placeholderString = L("Control computer", "控制电脑")
             fadeCaption(after: min(12, 2.5 + Double(modelLine.count) / 25))
         case "model":
             if lastWho != "model" {
-                if !modelLine.isEmpty { earlier = Array((earlier + [modelLine]).suffix(2)) }
+                // A new turn's reply stacks under the last turn's; within a
+                // turn, what is said after acting replaces what came before
+                // (one bubble per request, not "好的…" then "已为您…").
+                if !modelLine.isEmpty && !spokeThisTurn { earlier = Array((earlier + [modelLine]).suffix(2)) }
+                spokeThisTurn = true
                 modelLine = ""
                 bubbleClosed = false
                 if !busy { think(false) }
