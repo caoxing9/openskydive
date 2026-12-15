@@ -11,10 +11,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
     var onClose: (() -> Void)?
 
     private var pill: KeyPanel?
-    /// While it works the capsule shrinks to this: a small orb with a
-    /// spinning ring that stops the action when clicked (as Skydive does).
-    private var mini: NSPanel?
-    private var collapsed = false
+    private var stopButton: StopButton?
+    private var bubbleClosed = false
     private var captionPanel: NSPanel?
     private var captionGlass: NSView?
     private let field = NSTextField()
@@ -109,8 +107,13 @@ final class HUD: NSObject, NSTextFieldDelegate {
         dots.isHidden = true
         content.addSubview(dots)
 
-        // No stop button while it listens: acting shrinks to the orb, which
-        // is the stop button.
+        let stop = StopButton(frame: NSRect(x: w - 36, y: (h - 28) / 2, width: 28, height: 28))
+        stop.onPress = { Takeover.trigger() }
+        stop.isHidden = true
+        stop.autoresizingMask = [.minXMargin, .minYMargin]
+        content.addSubview(stop)
+        stopButton = stop
+
         let close = CloseButton(frame: NSRect(x: 0, y: total.height - 22, width: 22, height: 22))
         close.onPress = { [weak self] in self?.onClose?() }
         root.addSubview(close)
@@ -127,16 +130,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         self.pill = pill
         self.captionPanel = captionPanel
 
-        let side: CGFloat = 40
-        let mini = HUD.panel(NSSize(width: side, height: side))
-        let (orb, orbContent) = HUD.glass(NSSize(width: side, height: side), radius: side / 2)
-        mini.contentView = orb
-        let ring = Spinner(frame: NSRect(x: 4, y: 4, width: side - 8, height: side - 8))
-        orbContent.addSubview(ring)
-        let miniStop = StopButton(frame: NSRect(x: 11, y: 11, width: side - 22, height: side - 22))
-        miniStop.onPress = { Takeover.trigger() }
-        orbContent.addSubview(miniStop)
-        self.mini = mini
+
     }
 
     func controlTextDidChange(_ obj: Notification) { relayout() }
@@ -168,6 +162,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         }
         field.frame = NSRect(x: 18, y: height - 10 - fieldHeight, width: fieldWidth, height: fieldHeight)
         mic.frame = NSRect(x: width - 36, y: height > 40 ? 10 : (height - 20) / 2, width: 20, height: 20)
+        stopButton?.frame = NSRect(x: width - 36, y: height > 40 ? 6 : (height - 28) / 2, width: 28, height: 28)
         dots.frame = NSRect(x: width - 46, y: height > 40 ? 14 : (height - 12) / 2, width: 30, height: 12)
         closeButton.frame.origin = NSPoint(x: 0, y: total.height - 22)
         pill.display()
@@ -233,40 +228,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
         pill?.orderFrontRegardless()
     }
 
-    /// Shrinks to the orb while acting, so the capsule doesn't sit over what
-    /// is being worked on; back to the capsule when it listens again.
-    private func collapse(_ on: Bool) {
-        guard let pill, let mini, on != collapsed else { return }
-        collapsed = on
-        if on {
-            let capsuleMidX = pill.frame.minX + inset + capsule.width / 2
-            mini.setFrameOrigin(NSPoint(x: capsuleMidX - mini.frame.width / 2, y: pill.frame.maxY - mini.frame.height))
-            mini.alphaValue = 0
-            mini.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                pill.animator().alphaValue = 0
-                mini.animator().alphaValue = 1
-            } completionHandler: {
-                if self.collapsed { pill.orderOut(nil) }
-            }
-        } else {
-            pill.alphaValue = 0
-            pill.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.18
-                pill.animator().alphaValue = 1
-                mini.animator().alphaValue = 0
-            } completionHandler: {
-                if !self.collapsed { mini.orderOut(nil) }
-            }
-        }
-    }
-
     private func working(_ on: Bool) {
-        collapse(on)
-        dots.isHidden = !on
-        dots.active = on
+        // The stop button only appears once it is doing something.
+        stopButton?.isHidden = !on
         mic.isHidden = on
     }
 
@@ -294,9 +258,12 @@ final class HUD: NSObject, NSTextFieldDelegate {
             lastWho = ""
             working(false)
             field.placeholderString = L("Control computer", "控制电脑")
-            fadeCaption(after: 2.5)
+            fadeCaption(after: min(12, 2.5 + Double(modelLine.count) / 25))
         case "model":
-            if lastWho != "model" { modelLine = "" }
+            if lastWho != "model" {
+                modelLine = ""
+                bubbleClosed = false
+            }
             modelLine += text
             lastWho = "model"
             showCaption(modelLine, color: .labelColor)
@@ -315,26 +282,61 @@ final class HUD: NSObject, NSTextFieldDelegate {
         }
     }
 
+    /// What the model says, as Skydive shows it: a black bubble next to the
+    /// pointer, several lines at most, with a close button on its corner.
     private func showCaption(_ text: String, color: NSColor) {
-        guard let captionPanel, let pill else { return }
+        guard let captionPanel, !bubbleClosed else { return }
         captionFade?.cancel()
-        caption.stringValue = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        caption.textColor = color
-        let maxWidth: CGFloat = 360
-        let fit = caption.sizeThatFits(NSSize(width: maxWidth - 32, height: 200))
-        let width = min(maxWidth, max(80, ceil(fit.width) + 32))
-        let lines = caption.sizeThatFits(NSSize(width: width - 32, height: 200)).height
-        let height = min(52, ceil(lines)) + 14
-        let (outer, content) = HUD.glass(NSSize(width: width, height: height), radius: min(height / 2, 18))
-        caption.frame = NSRect(x: 16, y: 7, width: width - 32, height: height - 14)
+        let font = NSFont.systemFont(ofSize: 17, weight: .medium)
+        let maxWidth: CGFloat = 460, padX: CGFloat = 18, padY: CGFloat = 11, maxLines = 12
+        caption.font = font
+        caption.textColor = color == .labelColor ? .white : color
+        caption.alignment = .left
+        caption.maximumNumberOfLines = maxLines
+        caption.lineBreakMode = .byWordWrapping
+        caption.cell?.truncatesLastVisibleLine = true
+        var shown = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Long speech keeps its newest part.
+        if shown.count > 600 { shown = "…" + String(shown.suffix(600)) }
+        caption.stringValue = shown
+        let fit = caption.sizeThatFits(NSSize(width: maxWidth - padX * 2, height: 2000))
+        let width = min(maxWidth, ceil(fit.width) + padX * 2)
+        let lineHeight = ceil(font.ascender - font.descender + font.leading) + 2
+        let textHeight = min(ceil(caption.sizeThatFits(NSSize(width: width - padX * 2, height: 2000)).height),
+                             lineHeight * CGFloat(maxLines))
+        let bubble = NSSize(width: width, height: textHeight + padY * 2)
+        let corner: CGFloat = 10
+        let total = NSSize(width: bubble.width + corner, height: bubble.height + corner)
+
+        let root = NSView(frame: NSRect(origin: .zero, size: total))
+        let body = NSView(frame: NSRect(x: corner, y: 0, width: bubble.width, height: bubble.height))
+        body.wantsLayer = true
+        body.layer?.backgroundColor = NSColor.black.cgColor
+        body.layer?.cornerRadius = min(bubble.height / 2, 26)
+        root.addSubview(body)
         caption.removeFromSuperview()
-        content.addSubview(caption)
-        captionPanel.contentView = outer
-        let capsuleMidX = pill.frame.minX + inset + capsule.width / 2
-        let bottom = collapsed ? (mini?.frame.minY ?? pill.frame.minY) : pill.frame.minY
-        captionPanel.setFrame(
-            NSRect(x: capsuleMidX - width / 2, y: bottom - height - 8, width: width, height: height),
-            display: true)
+        caption.frame = NSRect(x: padX, y: padY, width: bubble.width - padX * 2, height: textHeight)
+        body.addSubview(caption)
+        if bubble.height > 50 {
+            let close = CloseButton(frame: NSRect(x: 0, y: total.height - 22, width: 22, height: 22))
+            close.onPress = { [weak self] in
+                self?.bubbleClosed = true
+                self?.captionPanel?.orderOut(nil)
+            }
+            root.addSubview(close)
+        }
+        captionPanel.contentView = root
+        captionPanel.ignoresMouseEvents = false
+
+        // Just below and right of the pointer, kept on its screen.
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
+        var origin = NSPoint(x: mouse.x + 6, y: mouse.y - 18 - total.height)
+        if let f = screen?.visibleFrame {
+            origin.x = min(max(origin.x, f.minX + 8), f.maxX - total.width - 8)
+            if origin.y < f.minY + 8 { origin.y = mouse.y + 18 }
+        }
+        captionPanel.setFrame(NSRect(origin: origin, size: total), display: true)
         captionPanel.alphaValue = 1
         captionPanel.orderFrontRegardless()
     }
@@ -356,9 +358,6 @@ final class HUD: NSObject, NSTextFieldDelegate {
     func hideSoon() {
         state(.ended, label: "")
         let work = DispatchWorkItem { [weak self] in
-            self?.collapsed = false
-            self?.mini?.orderOut(nil)
-            self?.pill?.alphaValue = 1
             self?.pill?.orderOut(nil)
             self?.captionPanel?.orderOut(nil)
         }
@@ -373,34 +372,6 @@ final class HUD: NSObject, NSTextFieldDelegate {
         relayout()
         onSubmit?(text)
     }
-}
-
-/// A ring that turns around the mini orb while it works.
-final class Spinner: NSView {
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        let ring = CAShapeLayer()
-        ring.frame = bounds
-        ring.path = CGPath(ellipseIn: bounds.insetBy(dx: 1.5, dy: 1.5), transform: nil)
-        ring.fillColor = nil
-        ring.strokeColor = NSColor.systemPurple.cgColor
-        ring.lineWidth = 2.5
-        ring.lineCap = .round
-        ring.strokeStart = 0
-        ring.strokeEnd = 0.3
-        layer?.addSublayer(ring)
-        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-        spin.fromValue = 0
-        spin.toValue = -2 * Double.pi
-        spin.duration = 0.9
-        spin.repeatCount = .infinity
-        ring.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        ring.position = CGPoint(x: bounds.midX, y: bounds.midY)
-        ring.add(spin, forKey: "spin")
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
 }
 
 /// The small round close button on the capsule's corner: ends the session.
