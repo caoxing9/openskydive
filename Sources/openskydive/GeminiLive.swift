@@ -34,13 +34,13 @@ final class GeminiLive: RealtimeProvider {
                 "parameters": GeminiLive.schema(tool["inputSchema"] as? JSON ?? ["type": "object"]),
             ]
         }
-        var generation: JSON = [
-            "responseModalities": [voice ? "AUDIO" : "TEXT"],
+        // Live models answer in audio only; with spoken replies off the
+        // audio is simply not played and the transcript stands in.
+        let generation: JSON = [
+            "responseModalities": ["AUDIO"],
             "mediaResolution": "MEDIA_RESOLUTION_MEDIUM",
+            "speechConfig": ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": "Kore"]]],
         ]
-        if voice {
-            generation["speechConfig"] = ["voiceConfig": ["prebuiltVoiceConfig": ["voiceName": "Kore"]]]
-        }
         var body: JSON = [
             "model": model.hasPrefix("models/") ? model : "models/\(model)",
             "generationConfig": generation,
@@ -51,7 +51,7 @@ final class GeminiLive: RealtimeProvider {
             "contextWindowCompression": ["slidingWindow": [:] as JSON],
             "sessionResumption": [:] as JSON,
         ]
-        if voice { body["outputAudioTranscription"] = [:] as JSON }
+        body["outputAudioTranscription"] = [:] as JSON
         setup = body
         open()
     }

@@ -73,7 +73,11 @@ enum Keychain {
 
 /// What the person picked, kept between launches.
 enum Settings {
-    private static let defaults = UserDefaults(suiteName: "dev.openskydive.app") ?? .standard
+    /// The app's own defaults inside OpenSkydive.app; the same domain from
+    /// the command line.
+    private static let defaults: UserDefaults =
+        Bundle.main.bundleIdentifier == "dev.openskydive.app"
+        ? .standard : (UserDefaults(suiteName: "dev.openskydive.app") ?? .standard)
 
     static var provider: String {
         get { defaults.string(forKey: "provider") ?? "gemini" }
