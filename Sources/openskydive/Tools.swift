@@ -99,7 +99,7 @@ final class Toolbox {
                     "observe": ["type": "boolean", "description": "Return the outline afterwards (default true)."],
                     "screenshot": ["type": "boolean", "description": "Attach a screenshot afterwards (default false)."],
                 ], ["steps"]),
-            tool("click", "Click an element or point. Buttons, links and menu items are pressed directly without moving your mouse.",
+            tool("click", "Click an element or point with the mouse.",
                 pick(["target", "button", "count", "modifiers"]).merging(after) { a, _ in a }, ["target"]),
             tool("type", "Type text, into a target if given (focusing it first), else wherever the focus is.",
                 pick(["text", "target", "replace", "submit"]).merging(after) { a, _ in a }, ["text"]),
@@ -110,6 +110,14 @@ final class Toolbox {
             tool("drag", "Drag from one target to another.", pick(["from", "to"]).merging(after) { a, _ in a }, ["from", "to"]),
             tool("open", "Open an app by its name (clicks its Dock icon, else Spotlight), a URL or a file, and bring it to the front.",
                 pick(["app", "url"]).merging(after) { a, _ in a }),
+            tool(
+                "arrange",
+                "Lay items out in a shape by dragging each with the mouse, in one call. Without items it arranges every desktop icon (other apps are hidden first). Use it for requests like arranging the desktop into a heart.",
+                [
+                    "shape": ["type": "string", "enum": Toolbox.shapes],
+                    "items": ["type": "array", "items": ["type": "string"], "description": "Targets to move; default every desktop icon."],
+                    "size": ["type": "integer", "description": "Height in screenshot pixels; default 60% of the screen."],
+                ], ["shape"]),
             tool(
                 "find", "Find elements by text in the front app without a full observe; returns ids to aim at.",
                 [
@@ -144,6 +152,9 @@ final class Toolbox {
                 return try act(args)
             case "find":
                 return try find(args)
+            case "arrange":
+                Overlay.shared.active()
+                return ToolResult(text: try arrange(args) + "\nNow: \(Status.summary())")
             case "permissions":
                 return permissions(args)
             case "click", "type", "key", "scroll", "drag", "open":

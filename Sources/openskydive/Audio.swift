@@ -36,9 +36,12 @@ final class AudioIO {
         }
     }
 
-    /// With echo cancellation when the audio devices allow it; some setups
-    /// (input and output on different devices) refuse it, and then a plain
-    /// mic is used.
+    /// With echo cancellation when the audio devices allow it. Some setups
+    /// (input and output on different devices, AirPods, virtual devices)
+    /// refuse it; then the mic and the voice get an engine each, so a speaker
+    /// that is briefly unavailable can't take the mic down with it.
+    private var speaker: AVAudioEngine?
+
     func start() throws {
         guard !running else { return }
         do {
@@ -49,9 +52,76 @@ final class AudioIO {
             engine = AVAudioEngine()
             player = AVAudioPlayerNode()
             echoCancelled = false
-            try start(voiceProcessing: false)
+            usleep(300_000)
+            try startMic()
+            startSpeaker()
         }
         running = true
+        startedAt = Date()
+        observer = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main
+        ) { [weak self] _ in self?.devicesChanged() }
+    }
+
+    private var observer: NSObjectProtocol?
+
+    /// Headphones connected, the default device changed: start over on the new ones.
+    private var startedAt = Date.distantPast
+
+    private func devicesChanged() {
+        // Our own engines starting announce a change too; only later ones count.
+        guard running, Date().timeIntervalSince(startedAt) > 2 else { return }
+        warn("audio devices changed; reconnecting")
+        stop()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            guard let self else { return }
+            self.engine = AVAudioEngine()
+            self.player = AVAudioPlayerNode()
+            self.speaker = nil
+            self.echoCancelled = true
+            do { try self.start() } catch { warn("microphone after the device change: \(error)") }
+        }
+    }
+
+    private func startMic() throws {
+        let input = engine.inputNode
+        let inFormat = input.outputFormat(forBus: 0)
+        guard inFormat.sampleRate > 0, let converter = AVAudioConverter(from: inFormat, to: micFormat) else {
+            throw ToolError("Could not set up the microphone.")
+        }
+        self.converter = converter
+        input.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { [weak self] buffer, _ in
+            self?.convert(buffer)
+        }
+        engine.prepare()
+        do {
+            try engine.start()
+        } catch {
+            input.removeTap(onBus: 0)
+            throw error
+        }
+    }
+
+    /// The voice on its own engine; if the output device isn't ready, the
+    /// next thing said tries again.
+    @discardableResult
+    private func startSpeaker() -> Bool {
+        if let speaker, speaker.isRunning { return true }
+        let out = AVAudioEngine()
+        let node = AVAudioPlayerNode()
+        out.attach(node)
+        out.connect(node, to: out.mainMixerNode, format: playFormat)
+        do {
+            out.prepare()
+            try out.start()
+        } catch {
+            warn("speaker unavailable for now: \(error.localizedDescription)")
+            return false
+        }
+        node.play()
+        speaker = out
+        player = node
+        return true
     }
 
     private func start(voiceProcessing: Bool) throws {
@@ -109,6 +179,7 @@ final class AudioIO {
 
     func play(_ pcm16: Data) {
         guard running, !muted, pcm16.count >= 2 else { return }
+        if !echoCancelled, !startSpeaker() { return }
         let frames = pcm16.count / 2
         guard let buffer = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(frames)) else {
             return
@@ -144,9 +215,13 @@ final class AudioIO {
 
     func stop() {
         guard running else { return }
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
         engine.inputNode.removeTap(onBus: 0)
         player.stop()
         engine.stop()
+        speaker?.stop()
+        speaker = nil
         running = false
     }
 }
