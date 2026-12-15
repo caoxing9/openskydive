@@ -46,9 +46,14 @@ final class Onboarding: NSObject {
         show()
     }
 
-    func show() {
+    /// Opened from the menu: stays up even when everything is set, showing
+    /// the state, instead of closing at once (which looked like a crash).
+    private var manual = false
+
+    func show(manual: Bool = false) {
+        self.manual = manual
         if window == nil { window = build() }
-        page = AX.isTrusted && Screen.canCapture ? 1 : 0
+        page = AX.isTrusted && Screen.canCapture && !(manual && Settings.makeProvider() != nil) ? 1 : 0
         refresh()
         window?.center()
         NSApp.activate(ignoringOtherApps: true)
@@ -224,7 +229,7 @@ final class Onboarding: NSObject {
             if step == .accessibility && now != .accessibility { warn("accessibility granted") }
             step = now
         }
-        if now == .done {
+        if now == .done && !manual {
             close()
             onDone?()
             return
@@ -240,6 +245,7 @@ final class Onboarding: NSObject {
         pending.frame = NSRect(x: 32, y: screenCard.frame.minY - 84, width: screenCard.frame.width, height: 64)
         pending.isHidden = (ax && screen) || opened == nil
         next.isEnabled = ax && screen
+        next.title = now == .done ? L("Done", "完成") : L("Continue", "继续")
 
         let waiting: Step? = !ax ? .accessibility : !screen ? .screen : nil
         if page == 0, let waiting {
@@ -270,6 +276,10 @@ final class Onboarding: NSObject {
     }
 
     @objc private func continueToKey() {
+        if step == .done {
+            close()
+            return
+        }
         page = 1
         refresh()
         window?.makeFirstResponder(keyField)
