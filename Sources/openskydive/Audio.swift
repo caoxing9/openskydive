@@ -36,38 +36,65 @@ final class AudioIO {
         }
     }
 
-    /// With echo cancellation when the audio devices allow it. Some setups
-    /// (input and output on different devices, AirPods, virtual devices)
-    /// refuse it; then the mic and the voice get an engine each, so a speaker
-    /// that is briefly unavailable can't take the mic down with it.
-    private var speaker: AVAudioEngine?
-
     func start() throws {
         guard !running else { return }
+        // The mic on its own engine, with Apple's voice processing (noise and
+        // echo suppression) when the device allows it. Tying it to the output
+        // fails on many setups (HDMI monitors, AirPods), so the voice gets an
+        // engine of its own and the mic rests while the model speaks.
+        echoCancelled = false
         do {
-            try start(voiceProcessing: true)
+            try startMic(voiceProcessing: true)
         } catch {
-            warn("echo cancellation unavailable (\(error.localizedDescription)); using the plain microphone")
-            engine.stop()
-            engine = AVAudioEngine()
-            player = AVAudioPlayerNode()
-            echoCancelled = false
-            usleep(300_000)
-            try startMic()
-            startSpeaker()
+            warn("voice processing unavailable (\(error.localizedDescription)); using the plain microphone")
+            try restartMic(voiceProcessing: false)
         }
+        startSpeaker()
         running = true
         startedAt = Date()
+        watchMic()
         observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main
         ) { [weak self] _ in self?.devicesChanged() }
     }
 
     private var observer: NSObjectProtocol?
+    private var startedAt = Date.distantPast
+    private var buffers = 0
+    private var voiceProcessing = true
+
+    /// A mic that starts but delivers nothing is restarted plain.
+    private func watchMic() {
+        let seen = buffers
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.running else { return }
+            if self.buffers == seen {
+                warn("microphone silent; restarting it")
+                try? self.restartMic(voiceProcessing: !self.voiceProcessing)
+                self.startedAt = Date()
+            }
+        }
+    }
+
+    private func restartMic(voiceProcessing: Bool) throws {
+        engine.inputNode.removeTap(onBus: 0)
+        engine.stop()
+        engine = AVAudioEngine()
+        var last: Error?
+        for delay in [0.3, 0.8, 1.5] {
+            usleep(useconds_t(delay * 1_000_000))
+            do {
+                try startMic(voiceProcessing: voiceProcessing)
+                return
+            } catch {
+                last = error
+                engine = AVAudioEngine()
+            }
+        }
+        throw last ?? ToolError("Could not start the microphone.")
+    }
 
     /// Headphones connected, the default device changed: start over on the new ones.
-    private var startedAt = Date.distantPast
-
     private func devicesChanged() {
         // Our own engines starting announce a change too; only later ones count.
         guard running, Date().timeIntervalSince(startedAt) > 2 else { return }
@@ -76,34 +103,46 @@ final class AudioIO {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self else { return }
             self.engine = AVAudioEngine()
-            self.player = AVAudioPlayerNode()
-            self.speaker = nil
-            self.echoCancelled = true
             do { try self.start() } catch { warn("microphone after the device change: \(error)") }
         }
     }
 
-    private func startMic() throws {
+    private func startMic(voiceProcessing: Bool) throws {
         let input = engine.inputNode
+        if voiceProcessing { try input.setVoiceProcessingEnabled(true) }
+        self.voiceProcessing = voiceProcessing
         let inFormat = input.outputFormat(forBus: 0)
-        guard inFormat.sampleRate > 0, let converter = AVAudioConverter(from: inFormat, to: micFormat) else {
+        guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else { throw ToolError("No microphone input.") }
+        // Voice processing reports several channels; the first is the voice.
+        let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: inFormat.sampleRate, channels: 1, interleaved: false)!
+        guard let converter = AVAudioConverter(from: mono, to: micFormat) else {
             throw ToolError("Could not set up the microphone.")
         }
         self.converter = converter
         input.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { [weak self] buffer, _ in
-            self?.convert(buffer)
+            guard let self else { return }
+            self.buffers += 1
+            guard let first = buffer.floatChannelData?[0],
+                let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength)
+            else { return }
+            one.frameLength = buffer.frameLength
+            one.floatChannelData![0].update(from: first, count: Int(buffer.frameLength))
+            self.convert(one)
         }
         engine.prepare()
         do {
             try engine.start()
         } catch {
             input.removeTap(onBus: 0)
+            if voiceProcessing { try? input.setVoiceProcessingEnabled(false) }
             throw error
         }
     }
 
     /// The voice on its own engine; if the output device isn't ready, the
     /// next thing said tries again.
+    private var speaker: AVAudioEngine?
+
     @discardableResult
     private func startSpeaker() -> Bool {
         if let speaker, speaker.isRunning { return true }
@@ -122,33 +161,6 @@ final class AudioIO {
         speaker = out
         player = node
         return true
-    }
-
-    private func start(voiceProcessing: Bool) throws {
-        let input = engine.inputNode
-        if voiceProcessing {
-            try input.setVoiceProcessingEnabled(true)
-        }
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: playFormat)
-
-        let inFormat = input.outputFormat(forBus: 0)
-        guard inFormat.sampleRate > 0, let converter = AVAudioConverter(from: inFormat, to: micFormat) else {
-            throw ToolError("Could not set up the microphone.")
-        }
-        self.converter = converter
-        input.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { [weak self] buffer, _ in
-            self?.convert(buffer)
-        }
-        engine.prepare()
-        do {
-            try engine.start()
-        } catch {
-            input.removeTap(onBus: 0)
-            if voiceProcessing { try? input.setVoiceProcessingEnabled(false) }
-            throw error
-        }
-        player.play()
     }
 
     private func convert(_ buffer: AVAudioPCMBuffer) {
@@ -179,7 +191,7 @@ final class AudioIO {
 
     func play(_ pcm16: Data) {
         guard running, !muted, pcm16.count >= 2 else { return }
-        if !echoCancelled, !startSpeaker() { return }
+        if !startSpeaker() { return }
         let frames = pcm16.count / 2
         guard let buffer = AVAudioPCMBuffer(pcmFormat: playFormat, frameCapacity: AVAudioFrameCount(frames)) else {
             return

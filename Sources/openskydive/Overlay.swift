@@ -62,11 +62,13 @@ final class Overlay {
 
         let border = CALayer()
         border.frame = root.bounds
-        border.borderWidth = 4
+        // No frame around the screen while working: the moving pointer and
+        // the capsule say enough (as Skydive does).
+        border.borderWidth = 0
         border.borderColor = NSColor.systemPurple.withAlphaComponent(0.85).cgColor
         border.shadowColor = NSColor.systemPurple.cgColor
         border.shadowRadius = 12
-        border.shadowOpacity = 0.9
+        border.shadowOpacity = 0
         border.shadowOffset = .zero
         border.opacity = 0
         root.addSublayer(border)
@@ -201,6 +203,14 @@ enum Takeover {
         lock.lock()
         defer { lock.unlock() }
         return flag
+    }
+
+    /// The capsule's stop button: stop the current action as Esc would.
+    static func trigger() {
+        lock.lock()
+        flag = true
+        pressedAt = Date()
+        lock.unlock()
     }
 
     /// Reports and clears a takeover.

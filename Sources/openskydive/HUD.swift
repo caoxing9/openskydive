@@ -1,94 +1,113 @@
 import AppKit
 import QuartzCore
 
-/// The live session's only UI: a small capsule at the top centre of the
-/// screen — an orb that shows what the model is doing, a field to type
-/// into (its placeholder says what is happening), activity dots and a stop
-/// button — and one caption line under it for what the model says or does,
-/// fading after a few seconds. The full transcript goes to the log.
+/// The live session's only UI, after Skydive: a compact glass capsule at
+/// the top centre — a field to talk or type into (its placeholder says what
+/// is happening), a mic that shows it is listening, a black stop button that
+/// stops the current action, a small close button on its corner that ends
+/// the session — and a small pill under it with what the model says.
 final class HUD: NSObject, NSTextFieldDelegate {
     var onSubmit: ((String) -> Void)?
     var onClose: (() -> Void)?
 
     private var pill: KeyPanel?
     private var captionPanel: NSPanel?
+    private var captionGlass: NSView?
     private let field = NSTextField()
-    private let caption = NSTextField(wrappingLabelWithString: "")
-    private let orb = Orb(frame: NSRect(x: 0, y: 0, width: 28, height: 28))
+    private let caption = NSTextField(labelWithString: "")
+    private let mic = NSImageView()
     private let dots = Dots()
     private var captionFade: DispatchWorkItem?
     private var hideWork: DispatchWorkItem?
     private var modelLine = ""
     private var lastWho = ""
 
-    private let size = NSSize(width: 440, height: 46)
+    private let capsule = NSSize(width: 300, height: 40)
+    private let inset: CGFloat = 9  // room for the close button on the corner
 
-    private func build() {
-        let pill = KeyPanel(
-            contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered, defer: false)
-        pill.isOpaque = false
-        pill.backgroundColor = .clear
-        pill.hasShadow = true
-        pill.level = .statusBar
-        pill.hidesOnDeactivate = false
-        pill.isReleasedWhenClosed = false
-        pill.isMovableByWindowBackground = true
-        pill.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-
+    private static func glass(_ size: NSSize, radius: CGFloat) -> (outer: NSView, content: NSView) {
+        let content = NSView(frame: NSRect(origin: .zero, size: size))
+        if #available(macOS 26, *) {
+            let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: size))
+            glass.cornerRadius = radius
+            glass.contentView = content
+            return (glass, content)
+        }
         let bg = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-        bg.material = .popover
+        bg.material = .hudWindow
         bg.state = .active
         bg.blendingMode = .behindWindow
         bg.wantsLayer = true
-        bg.layer?.cornerRadius = size.height / 2
+        bg.layer?.cornerRadius = radius
         bg.layer?.masksToBounds = true
-        pill.contentView = bg
+        content.autoresizingMask = [.width, .height]
+        bg.addSubview(content)
+        return (bg, content)
+    }
 
-        orb.frame = NSRect(x: 9, y: 9, width: 28, height: 28)
-        bg.addSubview(orb)
+    private static func panel(_ size: NSSize) -> KeyPanel {
+        let panel = KeyPanel(
+            contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.level = .statusBar
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        return panel
+    }
 
-        field.frame = NSRect(x: 46, y: 12, width: size.width - 46 - 84, height: 22)
+    private func build() {
+        let total = NSSize(width: capsule.width + inset, height: capsule.height + inset)
+        let pill = HUD.panel(total)
+        pill.isMovableByWindowBackground = true
+        let root = NSView(frame: NSRect(origin: .zero, size: total))
+        pill.contentView = root
+
+        let (outer, content) = HUD.glass(capsule, radius: capsule.height / 2)
+        outer.frame.origin = NSPoint(x: inset, y: 0)
+        root.addSubview(outer)
+
+        let w = capsule.width, h = capsule.height
+        field.frame = NSRect(x: 18, y: (h - 20) / 2, width: w - 18 - 76, height: 20)
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.font = .systemFont(ofSize: 15)
-        field.placeholderString = L("Talk or type", "说话或输入")
+        field.font = .systemFont(ofSize: 15, weight: .medium)
+        field.placeholderString = L("Control computer", "控制电脑")
         field.delegate = self
         field.target = self
         field.action = #selector(submit)
         field.lineBreakMode = .byTruncatingTail
         field.cell?.usesSingleLineMode = true
-        bg.addSubview(field)
+        content.addSubview(field)
 
-        dots.frame = NSRect(x: size.width - 78, y: 17, width: 30, height: 12)
-        bg.addSubview(dots)
+        mic.image = NSImage(systemSymbolName: "mic", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
+        mic.contentTintColor = .secondaryLabelColor
+        mic.frame = NSRect(x: w - 70, y: (h - 20) / 2, width: 20, height: 20)
+        content.addSubview(mic)
+        dots.frame = NSRect(x: w - 76, y: (h - 12) / 2, width: 30, height: 12)
+        dots.isHidden = true
+        content.addSubview(dots)
 
-        let stop = StopButton(frame: NSRect(x: size.width - 40, y: 9, width: 28, height: 28))
-        stop.onPress = { [weak self] in self?.onClose?() }
-        bg.addSubview(stop)
+        let stop = StopButton(frame: NSRect(x: w - 36, y: (h - 30) / 2, width: 30, height: 30))
+        stop.onPress = { Takeover.trigger() }
+        content.addSubview(stop)
 
-        // The caption under the pill.
-        let captionPanel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 40), styleMask: [.borderless, .nonactivatingPanel],
-            backing: .buffered, defer: false)
-        captionPanel.isOpaque = false
-        captionPanel.backgroundColor = .clear
-        captionPanel.hasShadow = true
-        captionPanel.level = .statusBar
+        let close = CloseButton(frame: NSRect(x: 0, y: total.height - 22, width: 22, height: 22))
+        close.onPress = { [weak self] in self?.onClose?() }
+        root.addSubview(close)
+
+        // The small pill under the capsule.
+        let captionPanel = HUD.panel(NSSize(width: 200, height: 32))
         captionPanel.ignoresMouseEvents = true
-        captionPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        let cbg = NSVisualEffectView(frame: captionPanel.contentView!.bounds)
-        cbg.material = .popover
-        cbg.state = .active
-        cbg.wantsLayer = true
-        cbg.layer?.cornerRadius = 12
-        cbg.layer?.masksToBounds = true
-        cbg.autoresizingMask = [.width, .height]
-        captionPanel.contentView = cbg
-        caption.font = .systemFont(ofSize: 13)
-        caption.maximumNumberOfLines = 3
-        cbg.addSubview(caption)
+        caption.font = .systemFont(ofSize: 14, weight: .semibold)
+        caption.alignment = .center
+        caption.maximumNumberOfLines = 2
+        caption.lineBreakMode = .byTruncatingHead
 
         self.pill = pill
         self.captionPanel = captionPanel
@@ -100,7 +119,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? NSScreen.main
         guard let f = screen?.visibleFrame else { return }
-        pill.setFrameOrigin(NSPoint(x: f.midX - size.width / 2, y: f.maxY - size.height - 8))
+        pill.setFrameOrigin(NSPoint(x: f.midX - capsule.width / 2 - inset, y: f.maxY - pill.frame.height - 6))
     }
 
     func show(label: String) {
@@ -110,27 +129,30 @@ final class HUD: NSObject, NSTextFieldDelegate {
         modelLine = ""
         field.stringValue = ""
         field.placeholderString = L("Connecting…", "连接中…")
-        orb.mode = .thinking
-        dots.active = false
+        working(false)
         pill?.orderFrontRegardless()
+    }
+
+    private func working(_ on: Bool) {
+        dots.isHidden = !on
+        dots.active = on
+        mic.isHidden = on
     }
 
     func state(_ state: LiveSession.State, label: String) {
         switch state {
         case .connecting:
             field.placeholderString = L("Connecting…", "连接中…")
-            orb.mode = .thinking
         case .live:
-            field.placeholderString = L("Listening — talk or type", "在听 — 说话或输入")
-            orb.mode = .listening
-            dots.active = false
+            field.placeholderString = L("Control computer", "控制电脑")
+            mic.contentTintColor = .labelColor
+            working(false)
         case .acting:
-            orb.mode = .thinking
-            dots.active = true
+            working(true)
         case .ended:
             field.placeholderString = L("Session ended", "会话已结束")
-            orb.mode = .idle
-            dots.active = false
+            mic.contentTintColor = .tertiaryLabelColor
+            working(false)
         }
     }
 
@@ -139,23 +161,20 @@ final class HUD: NSObject, NSTextFieldDelegate {
         switch who {
         case "turn":
             lastWho = ""
-            orb.mode = .listening
-            dots.active = false
-            field.placeholderString = L("Listening — talk or type", "在听 — 说话或输入")
+            working(false)
+            field.placeholderString = L("Control computer", "控制电脑")
             fadeCaption(after: 5)
         case "model":
             if lastWho != "model" { modelLine = "" }
             modelLine += text
             lastWho = "model"
-            orb.mode = .speaking
             showCaption(modelLine, color: .labelColor)
         case "you":
             lastWho = "you"
-            field.placeholderString = Outline.clean(text, 60)
+            showCaption(text, color: .labelColor)
         case "tool":
             lastWho = "tool"
-            field.placeholderString = Outline.clean(text, 60)
-            dots.active = true
+            working(true)
         case "error":
             lastWho = "error"
             showCaption(text, color: .systemRed)
@@ -168,14 +187,21 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private func showCaption(_ text: String, color: NSColor) {
         guard let captionPanel, let pill else { return }
         captionFade?.cancel()
-        let shown = text.count > 240 ? "…" + String(text.suffix(240)) : text
-        caption.stringValue = shown
+        caption.stringValue = text.trimmingCharacters(in: .whitespacesAndNewlines)
         caption.textColor = color
-        let width: CGFloat = 520
-        let height = min(70, caption.sizeThatFits(NSSize(width: width - 28, height: 200)).height) + 16
-        caption.frame = NSRect(x: 14, y: 8, width: width - 28, height: height - 16)
+        let maxWidth: CGFloat = 360
+        let fit = caption.sizeThatFits(NSSize(width: maxWidth - 32, height: 200))
+        let width = min(maxWidth, max(80, ceil(fit.width) + 32))
+        let lines = caption.sizeThatFits(NSSize(width: width - 32, height: 200)).height
+        let height = min(52, ceil(lines)) + 14
+        let (outer, content) = HUD.glass(NSSize(width: width, height: height), radius: min(height / 2, 18))
+        caption.frame = NSRect(x: 16, y: 7, width: width - 32, height: height - 14)
+        caption.removeFromSuperview()
+        content.addSubview(caption)
+        captionPanel.contentView = outer
+        let capsuleMidX = pill.frame.minX + inset + capsule.width / 2
         captionPanel.setFrame(
-            NSRect(x: pill.frame.midX - width / 2, y: pill.frame.minY - height - 6, width: width, height: height),
+            NSRect(x: capsuleMidX - width / 2, y: pill.frame.minY - height - 8, width: width, height: height),
             display: true)
         captionPanel.alphaValue = 1
         captionPanel.orderFrontRegardless()
@@ -211,6 +237,33 @@ final class HUD: NSObject, NSTextFieldDelegate {
         field.stringValue = ""
         onSubmit?(text)
     }
+}
+
+/// The small round close button on the capsule's corner: ends the session.
+final class CloseButton: NSView {
+    var onPress: (() -> Void)?
+
+    override func draw(_ dirtyRect: NSRect) {
+        let r = bounds.insetBy(dx: 1, dy: 1)
+        NSColor.windowBackgroundColor.withAlphaComponent(0.92).setFill()
+        NSBezierPath(ovalIn: r).fill()
+        NSColor.separatorColor.setStroke()
+        NSBezierPath(ovalIn: r).stroke()
+        let s: CGFloat = 3.6
+        let x = NSBezierPath()
+        x.move(to: NSPoint(x: bounds.midX - s, y: bounds.midY - s))
+        x.line(to: NSPoint(x: bounds.midX + s, y: bounds.midY + s))
+        x.move(to: NSPoint(x: bounds.midX - s, y: bounds.midY + s))
+        x.line(to: NSPoint(x: bounds.midX + s, y: bounds.midY - s))
+        x.lineWidth = 1.6
+        x.lineCapStyle = .round
+        NSColor.labelColor.setStroke()
+        x.stroke()
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { onPress?() }
 }
 
 /// A gradient orb: breathes while listening, turns while thinking or
@@ -340,15 +393,15 @@ final class Dots: NSView {
     }
 }
 
-/// A round stop button: ends the session.
+/// The round black stop button: stops the current action.
 final class StopButton: NSView {
     var onPress: (() -> Void)?
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.labelColor.setFill()
+        NSColor.black.setFill()
         NSBezierPath(ovalIn: bounds).fill()
-        NSColor.windowBackgroundColor.setFill()
-        let s: CGFloat = 9
+        NSColor.white.setFill()
+        let s: CGFloat = 10
         NSBezierPath(
             roundedRect: NSRect(x: bounds.midX - s / 2, y: bounds.midY - s / 2, width: s, height: s), xRadius: 2,
             yRadius: 2
