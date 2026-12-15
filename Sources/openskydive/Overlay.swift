@@ -17,6 +17,15 @@ final class Overlay {
     private var layers: [Layer] = []
     private var hide: DispatchWorkItem?
     private var installed = false
+    /// While a live session runs the border stays up.
+    private var held = false
+
+    func hold(_ on: Bool) {
+        DispatchQueue.main.async { [self] in
+            held = on
+            active()
+        }
+    }
 
     func install() {
         guard Thread.isMainThread else {
@@ -114,6 +123,7 @@ final class Overlay {
             }
             CATransaction.commit()
             let work = DispatchWorkItem { [weak self] in
+                if self?.held == true { return }
                 CATransaction.begin()
                 CATransaction.setAnimationDuration(0.6)
                 for layer in self?.layers ?? [] {

@@ -1,0 +1,172 @@
+import AppKit
+
+/// One live session: mic and screen stream to the model, its voice plays,
+/// its tool calls run on the same engine the MCP server uses.
+final class LiveSession {
+    enum State: Equatable {
+        case connecting, live, acting, ended
+    }
+
+    private(set) var state: State = .connecting {
+        didSet { DispatchQueue.main.async { self.onState?(self.state) } }
+    }
+    var onState: ((State) -> Void)?
+    /// A line for the transcript: who ("you", "model", "tool", "error") and what.
+    var onLine: ((String, String) -> Void)?
+
+    private let provider: RealtimeProvider
+    private let toolbox = Toolbox()
+    private var audio: AudioIO?
+    private let voice: Bool
+    private let tools = DispatchQueue(label: "openskydive.tools")
+    private let frames = DispatchQueue(label: "openskydive.frames")
+    private var frameTimer: DispatchSourceTimer?
+    private var lastThumb: [UInt8]?
+    private var lastFrame = Date.distantPast
+    private var forceFrame = true
+    private var pendingTools = 0
+    private let lock = NSLock()
+
+    init(provider: RealtimeProvider, voice: Bool) {
+        self.provider = provider
+        self.voice = voice
+    }
+
+    func start() {
+        provider.onEvent = { [weak self] in self?.handle($0) }
+        Overlay.shared.hold(true)
+        provider.connect(instructions: LiveBrief.instructions, tools: LiveBrief.tools(toolbox), voice: voice)
+    }
+
+    func stop() {
+        guard state != .ended else { return }
+        state = .ended
+        frameTimer?.cancel()
+        frameTimer = nil
+        audio?.stop()
+        audio = nil
+        provider.close()
+        Overlay.shared.hold(false)
+    }
+
+    /// Typed instead of spoken.
+    func send(text: String) {
+        onLine?("you", text)
+        frameNow()
+        provider.sendText(text)
+    }
+
+    private func handle(_ event: RealtimeEvent) {
+        switch event {
+        case .ready:
+            DispatchQueue.main.async { self.beginStreaming() }
+        case .audio(let pcm):
+            audio?.play(pcm)
+        case .heard(let text):
+            onLine?("you", text)
+        case .said(let text):
+            onLine?("model", text)
+        case .interrupted:
+            audio?.flush()
+        case .turnDone:
+            onLine?("turn", "")
+        case .toolCall(let id, let name, let args):
+            run(id: id, name: name, args: args)
+        case .error(let message):
+            onLine?("error", message)
+        case .closed(let reason):
+            if state != .ended {
+                onLine?("error", "Session ended" + (reason.map { ": \($0)" } ?? "."))
+                DispatchQueue.main.async { self.stop() }
+            }
+        }
+    }
+
+    private func beginStreaming() {
+        guard state == .connecting else { return }
+        state = .live
+        onLine?("status", "Live with \(provider.label). Talk, or type below. Esc stops an action; the shortcut ends the session.")
+        let audio = AudioIO(inputRate: provider.inputRate, outputRate: provider.outputRate) { [weak self] chunk in
+            self?.provider.sendAudio(chunk)
+        }
+        audio.muted = !voice
+        do {
+            try audio.start()
+            self.audio = audio
+        } catch {
+            onLine?("error", "Microphone: \(error). You can still type.")
+        }
+
+        let timer = DispatchSource.makeTimerSource(queue: frames)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(500))
+        timer.setEventHandler { [weak self] in self?.tick() }
+        timer.resume()
+        frameTimer = timer
+    }
+
+    /// Sends a frame when the screen changed (at most one a second), or
+    /// when asked to (after an action, when the person types).
+    private func tick() {
+        guard state == .live || state == .acting else { return }
+        let thumb = Screen.thumbnail()
+        lock.lock()
+        let forced = forceFrame
+        lock.unlock()
+        let changed = Toolbox.differs(thumb, lastThumb) || lastThumb == nil
+        guard forced || (changed && Date().timeIntervalSince(lastFrame) >= 1.0) else { return }
+        lock.lock()
+        forceFrame = false
+        lock.unlock()
+        lastThumb = thumb
+        Screen.refresh()
+        guard let jpeg = try? Screen.screenshot(quality: 0.6) else { return }
+        lastFrame = Date()
+        provider.sendFrame(jpeg)
+    }
+
+    private func frameNow() {
+        lock.lock()
+        forceFrame = true
+        lock.unlock()
+        frames.async { [weak self] in self?.tick() }
+    }
+
+    private func run(id: String, name: String, args: JSON) {
+        lock.lock()
+        pendingTools += 1
+        lock.unlock()
+        state = .acting
+        onLine?("tool", LiveSession.describe(name, args))
+        tools.async { [weak self] in
+            guard let self, self.state != .ended else { return }
+            let result = self.toolbox.call(name, args)
+            var text = result.text
+            if text.count > 12_000 { text = String(text.prefix(12_000)) + "\n…(cut)" }
+            if result.isError { self.onLine?("error", Outline.clean(text, 200)) }
+            // The new screen goes first, so the model sees it with the result.
+            self.lock.lock()
+            self.forceFrame = true
+            self.lock.unlock()
+            self.frames.sync { self.tick() }
+            self.provider.sendToolResult(id: id, name: name, output: (result.isError ? "Error: " : "") + text)
+            self.lock.lock()
+            self.pendingTools -= 1
+            let idle = self.pendingTools == 0
+            self.lock.unlock()
+            if idle && self.state == .acting { self.state = .live }
+        }
+    }
+
+    static func describe(_ name: String, _ args: JSON) -> String {
+        if name == "act", let steps = args["steps"] as? [JSON] {
+            let parts = steps.prefix(6).map { step -> String in
+                let action = step["action"] as? String ?? "?"
+                let what = (step["target"] ?? step["text"] ?? step["keys"] ?? step["app"] ?? step["url"]).map { "\($0)" }
+                return what.map { "\(action) \(Outline.clean($0, 30))" } ?? action
+            }
+            return "act: " + parts.joined(separator: " → ") + (steps.count > 6 ? " …" : "")
+        }
+        let what = (args["target"] ?? args["text"] ?? args["keys"] ?? args["app"] ?? args["url"]).map { "\($0)" }
+        return what.map { "\(name) \(Outline.clean($0, 40))" } ?? name
+    }
+}

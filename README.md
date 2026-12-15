@@ -4,6 +4,28 @@
 
 openskydive is an open-source [MCP](https://modelcontextprotocol.io) server that gives Claude Code, Codex, Gemini CLI, Cursor or any MCP client eyes and hands on macOS. Inspired by OpenAI's Skydive, but model-agnostic: it uses the agent and subscription you already have.
 
+Two ways in, one engine:
+
+- **OpenSkydive.app** — a menu bar app for live sessions: press **⌃⌥Space**, talk, and a realtime model (Gemini Live or OpenAI Realtime) watches your screen and drives it while it talks back. Closest to Skydive.
+- **MCP server** — the same eyes and hands for Claude Code, Codex, Gemini CLI, Cursor and other agents, using the subscription you already have.
+
+## Live sessions (OpenSkydive.app)
+
+```sh
+make install-app        # builds ~/Applications/OpenSkydive.app
+open ~/Applications/OpenSkydive.app
+```
+
+1. Allow OpenSkydive under **Accessibility** and **Screen Recording** (System Settings → Privacy & Security), then reopen it. It asks for the microphone on the first session.
+2. Menu bar icon → **Model**: Gemini Live (default `gemini-4-live`) or OpenAI Realtime (default `gpt-realtime-2.1`); **Set API Key…** (kept in your keychain; `GEMINI_API_KEY` / `OPENAI_API_KEY` also work).
+3. Press **⌃⌥Space** and say what you want. A panel shows what it heard, said and did; you can type there too. **Esc** stops an action; ⌃⌥Space ends the session.
+
+How it works: the mic streams to the model with echo cancellation (so it can be interrupted mid-sentence), screen frames go up when the screen changes (at most one a second, and right after every action), and the model's function calls run on the engine below — Accessibility-first targets, batched `act` steps, settle-on-change. Live sessions are billed by the provider to your key.
+
+`openskydive probe gemini "hello"` runs one text-only round to check a key and the connection.
+
+Note: the app is ad-hoc signed, so macOS asks for its permissions again after each rebuild.
+
 ## Why it is fast
 
 Classic computer use is a slow loop: screenshot → upload → model thinks → one click → repeat. Most of the time goes to round trips and re-reading pixels. openskydive cuts both:
@@ -94,7 +116,6 @@ Example `act` call:
 ## Roadmap
 
 - Local vision model (MLX) to ground clicks in apps with no Accessibility tree, without a round trip to the big model.
-- Streaming mode: live screen changes pushed to realtime multimodal models, plus voice.
 - Windows and Linux backends behind the same MCP tools.
 
 ## License

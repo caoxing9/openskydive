@@ -20,3 +20,5 @@ jobs:
             '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
             | .build/release/openskydive --no-overlay | tee out.jsonl
           grep -q '"observe"' out.jsonl
+      - name: App bundle
+        run: make app && codesign --verify .build/OpenSkydive.app
