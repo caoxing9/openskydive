@@ -14,19 +14,22 @@
 
 [English](README.md) · 简体中文
 
-<img src="docs/zh/capsule.png" width="520" alt="屏幕顶部的 OpenSkydive 胶囊">
+<a href="https://caoxing9.github.io/openskydive/"><img src="docs/zh/demo.png" width="760" alt="OpenSkydive 在聊天应用里给 Boris 发消息：胶囊、状态条、它自己的指针，你的鼠标没被动过"></a>
+
+**[看在线演示 →](https://caoxing9.github.io/openskydive/)**
 
 </div>
 
 按 **⌃⌥Space**，说"把桌面图标排成心形"或者"在飞书给 Boris 发：三点见"，
-真实的鼠标就会在屏幕上移动着帮你做完，模型一边做一边跟你说话。按 **Esc** 随时收回控制权。
+它会用自己的指针在屏幕上帮你做完，模型一边做一边跟你说话，你的鼠标留在原地。按 **Esc** 随时收回控制权。
 
 ## 为什么用 OpenSkydive
 
 - **模型自己选**：Gemini Live 或 OpenAI Realtime，用你自己的密钥；也可以用 Ollama / LM Studio 完全本地运行。没有我们的云服务，也不需要订阅。
 - **所有 Agent 都能用**：同一个引擎就是 MCP 服务，Claude Code、Codex、Gemini CLI、Cursor、Aries 等都能直接调用 `observe`、`act`、`click`、`type`……
 - **快**：几十毫秒读完 macOS 辅助功能树，按名字（"保存"、`button:发送`）定位，不靠猜像素；一次往返执行多步；等界面稳定，而不是固定等待。
-- **看得见**：真实鼠标滑到目标再点击，从 Dock 或 Spotlight 打开 app，按 Esc 立即停下。
+- **不抢鼠标**：它有自己的箭头，滑到每个目标；点击通过辅助功能直接按下控件，或直接发给应用窗口；桌面图标由 Finder 摆放。只有程序坞、菜单栏和展开的菜单会借一下真鼠标，用完立刻放回。
+- **看得见**：胶囊下面的状态条写着每一步（“打开 飞书”“输入“你好””），思考时转着 Aries 的魔法阵；每次点击都有波纹。按 Esc 在下一步停下。
 - **原生、轻量**：一个 Swift 可执行文件，没有 Electron、Python 或浏览器。MIT 协议。
 
 ## 快速开始
