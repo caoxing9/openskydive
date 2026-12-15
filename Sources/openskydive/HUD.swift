@@ -359,11 +359,12 @@ final class HUD: NSObject, NSTextFieldDelegate {
 
     private func working(_ on: Bool) {
         // The stop button only appears once it is doing something, beside the
-        // mic; the agent's pointer turns into a spinning blob meanwhile.
+        // mic. Starting work brings the orb under the capsule once; after that
+        // the arrow goes from target to target without coming back.
         stopButton?.isHidden = !on
         mic.isHidden = false
-        think(on)
         guard busy != on else { return }
+        think(on)
         busy = on
         relayout(force: true)
     }

@@ -136,7 +136,8 @@ final class Overlay {
         last = own ? point : nil
         lock.unlock()
         let distance = hypot(point.x - from.x, point.y - from.y)
-        let duration = own && distance > 4 ? min(0.5, 0.2 + Double(distance) / 3000) : 0
+        // Slow enough to follow by eye.
+        let duration = own && distance > 4 ? min(0.7, 0.3 + Double(distance) / 2500) : 0
         DispatchQueue.main.async { [self] in
             guard let (layer, p) = locate(point), let root = layer.panel.contentView?.layer else { return }
             let pointer = layer.cursor
@@ -161,8 +162,12 @@ final class Overlay {
             }
             cursor = own ? NSPoint(x: layer.panel.frame.minX + p.x, y: layer.panel.frame.minY + p.y) : nil
             restartIdle()
+            if own { Overlay.show(arrow: true, on: pointer) }
             guard click else { return }
-            DispatchQueue.main.asyncAfter(deadline: .now() + duration) { self.ripple(at: p, in: root, below: pointer) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+                self.ripple(at: p, in: root, below: pointer)
+                Overlay.press(pointer)
+            }
         }
         if duration > 0, !Thread.isMainThread { usleep(useconds_t((duration + 0.03) * 1_000_000)) }
     }
@@ -174,6 +179,9 @@ final class Overlay {
     static func pointer() -> CALayer {
         let root = CALayer()
         root.bounds = .zero
+        let orb = CALayer()
+        orb.name = "orb"
+        root.addSublayer(orb)
         let size: CGFloat = 22, line: CGFloat = 3.5
         let box = CGRect(x: -size / 2, y: -size / 2, width: size, height: size)
 
@@ -186,7 +194,7 @@ final class Overlay {
         halo.shadowOpacity = 0.55
         halo.shadowRadius = 7
         halo.shadowOffset = .zero
-        root.addSublayer(halo)
+        orb.addSublayer(halo)
 
         let ring = CAGradientLayer()
         ring.name = "ring"
@@ -208,7 +216,7 @@ final class Overlay {
         band.lineWidth = line
         ring.mask = band
         ring.add(Overlay.turn(seconds: 4), forKey: "turn")
-        root.addSublayer(ring)
+        orb.addSublayer(ring)
 
         let core = CALayer()
         core.name = "core"
@@ -220,10 +228,80 @@ final class Overlay {
         core.shadowOpacity = 0.15
         core.shadowRadius = 1.5
         core.shadowOffset = CGSize(width: 0, height: -0.5)
-        root.addSublayer(core)
+        orb.addSublayer(core)
 
+        root.addSublayer(arrow())
         root.opacity = 0
         return root
+    }
+
+    /// The pointer while it acts: an arrow like the system's, filled with the
+    /// orb's colours, a white edge and a soft shadow; its tip at (0, 0).
+    static func arrow() -> CALayer {
+        let group = CALayer()
+        group.name = "arrow"
+        group.opacity = 0
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: 0))
+        path.addLine(to: CGPoint(x: 0, y: -21))
+        path.addLine(to: CGPoint(x: 4.8, y: -16.4))
+        path.addLine(to: CGPoint(x: 8.3, y: -24.2))
+        path.addLine(to: CGPoint(x: 11.7, y: -22.7))
+        path.addLine(to: CGPoint(x: 8.3, y: -15.1))
+        path.addLine(to: CGPoint(x: 14.8, y: -15.1))
+        path.closeSubpath()
+        let box = path.boundingBoxOfPath
+
+        let edge = CAShapeLayer()
+        edge.path = path
+        edge.fillColor = NSColor.white.cgColor
+        edge.strokeColor = NSColor.white.cgColor
+        edge.lineWidth = 3
+        edge.lineJoin = .round
+        edge.shadowColor = NSColor.black.cgColor
+        edge.shadowOpacity = 0.4
+        edge.shadowRadius = 2.5
+        edge.shadowOffset = CGSize(width: 0.5, height: -1.5)
+        group.addSublayer(edge)
+
+        let fill = CAGradientLayer()
+        fill.frame = box
+        fill.colors = [
+            NSColor(calibratedRed: 0.49, green: 0.30, blue: 0.98, alpha: 1),
+            NSColor(calibratedRed: 0.27, green: 0.55, blue: 1.00, alpha: 1),
+            NSColor(calibratedRed: 0.93, green: 0.42, blue: 0.82, alpha: 1),
+        ].map(\.cgColor)
+        fill.startPoint = CGPoint(x: 0, y: 1)
+        fill.endPoint = CGPoint(x: 1, y: 0)
+        let mask = CAShapeLayer()
+        mask.frame = CGRect(origin: .zero, size: box.size)
+        mask.path = path.copy(using: [CGAffineTransform(translationX: -box.minX, y: -box.minY)])
+        fill.mask = mask
+        group.addSublayer(fill)
+        return group
+    }
+
+    /// Which face the pointer shows: the arrow while it acts, the orb while it thinks.
+    static func show(arrow: Bool, on pointer: CALayer) {
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(0.15)
+        for part in pointer.sublayers ?? [] {
+            if part.name == "arrow" { part.opacity = arrow ? 1 : 0 }
+            if part.name == "orb" { part.opacity = arrow ? 0 : 1 }
+        }
+        CATransaction.commit()
+    }
+
+    /// A click, as felt: the arrow dips and springs back.
+    static func press(_ pointer: CALayer) {
+        guard let arrow = pointer.sublayers?.first(where: { $0.name == "arrow" }) else { return }
+        let dip = CASpringAnimation(keyPath: "transform.scale")
+        dip.fromValue = 0.78
+        dip.toValue = 1
+        dip.stiffness = 400
+        dip.damping = 12
+        dip.duration = dip.settlingDuration
+        arrow.add(dip, forKey: "press")
     }
 
     static func turn(seconds: Double) -> CABasicAnimation {
@@ -267,6 +345,7 @@ final class Overlay {
             guard let (layer, p) = locate(at) else { return }
             for other in layers where other.panel !== layer.panel { other.cursor.opacity = 0 }
             let shown = layer.cursor.opacity > 0
+            Overlay.show(arrow: false, on: layer.cursor)
             CATransaction.begin()
             CATransaction.setDisableActions(!shown)
             CATransaction.setAnimationDuration(0.3)
