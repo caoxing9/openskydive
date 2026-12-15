@@ -34,6 +34,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private let maxWidth: CGFloat = 560
     private var glassView: NSView?
     private var closeButton: CloseButton?
+    /// The blue outline while the field has focus, as Skydive's.
+    private let ring = PassThrough()
     private let inset: CGFloat = 9  // room for the close button on the corner
 
     private static func glass(_ size: NSSize, radius: CGFloat) -> (outer: NSView, content: NSView) {
@@ -84,6 +86,18 @@ final class HUD: NSObject, NSTextFieldDelegate {
         outer.frame.origin = NSPoint(x: inset, y: 0)
         root.addSubview(outer)
         glassView = outer
+        ring.frame = outer.frame
+        ring.wantsLayer = true
+        ring.layer?.cornerRadius = capsule.height / 2
+        ring.layer?.borderWidth = 2
+        ring.layer?.borderColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
+        ring.alphaValue = 0
+        root.addSubview(ring)
+        for (name, on) in [(NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: pill, queue: .main) { [weak self] _ in
+                NSAnimationContext.runAnimationGroup { $0.duration = 0.15; self?.ring.animator().alphaValue = on ? 1 : 0 }
+            }
+        }
 
         let w = capsule.width, h = capsule.height
         field.frame = NSRect(x: 18, y: (h - 20) / 2, width: w - 18 - 48, height: 20)
@@ -165,6 +179,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
         pill.setFrame(NSRect(x: mid - width / 2 - inset, y: top - total.height, width: total.width, height: total.height), display: false)
         pill.contentView?.frame = NSRect(origin: .zero, size: total)
         glassView.frame = NSRect(x: inset, y: 0, width: width, height: height)
+        ring.frame = glassView.frame
+        ring.layer?.cornerRadius = height > 40 ? 20 : height / 2
         if #available(macOS 26, *), let glass = glassView as? NSGlassEffectView {
             glass.cornerRadius = height > 40 ? 20 : height / 2
         } else {
@@ -435,6 +451,11 @@ final class HUD: NSObject, NSTextFieldDelegate {
         relayout()
         onSubmit?(text)
     }
+}
+
+/// Drawn on top but lets every click through to what is under it.
+final class PassThrough: NSView {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 /// Tells when the pointer comes onto it and leaves, even with the app inactive.
