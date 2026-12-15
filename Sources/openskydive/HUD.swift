@@ -77,7 +77,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let total = NSSize(width: capsule.width + inset, height: capsule.height + inset)
         let pill = HUD.panel(total)
         pill.isMovableByWindowBackground = true
-        let root = NSView(frame: NSRect(origin: .zero, size: total))
+        let root = HoverView(frame: NSRect(origin: .zero, size: total))
         pill.contentView = root
 
         let (outer, content) = HUD.glass(capsule, radius: capsule.height / 2)
@@ -123,6 +123,11 @@ final class HUD: NSObject, NSTextFieldDelegate {
         close.onPress = { [weak self] in self?.onClose?() }
         root.addSubview(close)
         closeButton = close
+        // As Skydive: the close button only shows while the pointer is on the capsule.
+        close.alphaValue = 0
+        root.onHover = { [weak close] inside in
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.15; close?.animator().alphaValue = inside ? 1 : 0 }
+        }
 
         // The small pill under the capsule.
         let captionPanel = HUD.panel(NSSize(width: 200, height: 32))
@@ -363,7 +368,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let shadowRoom: CGFloat = 12
         let width = bubbles.map(\.1.width).max()! + corner + shadowRoom
         let height = bubbles.map(\.1.height).reduce(0, +) + gap * CGFloat(bubbles.count - 1) + corner + shadowRoom
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        let root = HoverView(frame: NSRect(x: 0, y: 0, width: width, height: height))
         var top = height - corner
         for (body, size) in bubbles {
             body.frame.origin = NSPoint(x: corner, y: top - size.height)
@@ -378,6 +383,10 @@ final class HUD: NSObject, NSTextFieldDelegate {
                 self?.captionPanel?.orderOut(nil)
             }
             root.addSubview(close)
+            close.alphaValue = 0
+            root.onHover = { [weak close] inside in
+                NSAnimationContext.runAnimationGroup { $0.duration = 0.15; close?.animator().alphaValue = inside ? 1 : 0 }
+            }
         }
         captionPanel.contentView = root
         captionPanel.ignoresMouseEvents = false
@@ -426,6 +435,21 @@ final class HUD: NSObject, NSTextFieldDelegate {
         relayout()
         onSubmit?(text)
     }
+}
+
+/// Tells when the pointer comes onto it and leaves, even with the app inactive.
+final class HoverView: NSView {
+    var onHover: ((Bool) -> Void)?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { onHover?(true) }
+    override func mouseExited(with event: NSEvent) { onHover?(false) }
 }
 
 /// The small round close button on the capsule's corner: ends the session.
