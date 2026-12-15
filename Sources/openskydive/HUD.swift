@@ -26,7 +26,11 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private var modelLine = ""
     private var lastWho = ""
 
-    private let capsule = NSSize(width: 300, height: 40)
+    private var capsule = NSSize(width: 300, height: 40)
+    private let minWidth: CGFloat = 300
+    private let maxWidth: CGFloat = 560
+    private var glassView: NSView?
+    private var closeButton: CloseButton?
     private let inset: CGFloat = 9  // room for the close button on the corner
 
     private static func glass(_ size: NSSize, radius: CGFloat) -> (outer: NSView, content: NSView) {
@@ -34,6 +38,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
         if #available(macOS 26, *) {
             let glass = NSGlassEffectView(frame: NSRect(origin: .zero, size: size))
             glass.cornerRadius = radius
+            // Light and a little milky, as Skydive's: readable over any page.
+            glass.tintColor = NSColor.white.withAlphaComponent(0.32)
+            content.autoresizingMask = [.width, .height]
             glass.contentView = content
             return (glass, content)
         }
@@ -73,9 +80,10 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let (outer, content) = HUD.glass(capsule, radius: capsule.height / 2)
         outer.frame.origin = NSPoint(x: inset, y: 0)
         root.addSubview(outer)
+        glassView = outer
 
         let w = capsule.width, h = capsule.height
-        field.frame = NSRect(x: 18, y: (h - 20) / 2, width: w - 18 - 76, height: 20)
+        field.frame = NSRect(x: 18, y: (h - 20) / 2, width: w - 18 - 48, height: 20)
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -84,26 +92,29 @@ final class HUD: NSObject, NSTextFieldDelegate {
         field.delegate = self
         field.target = self
         field.action = #selector(submit)
-        field.lineBreakMode = .byTruncatingTail
-        field.cell?.usesSingleLineMode = true
+        // Grows wider with the text, then wraps onto more lines (relayout).
+        field.cell?.wraps = true
+        field.cell?.isScrollable = false
+        field.cell?.usesSingleLineMode = false
+        field.lineBreakMode = .byWordWrapping
+        field.maximumNumberOfLines = 5
         content.addSubview(field)
 
         mic.image = NSImage(systemSymbolName: "mic", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
         mic.contentTintColor = .secondaryLabelColor
-        mic.frame = NSRect(x: w - 70, y: (h - 20) / 2, width: 20, height: 20)
+        mic.frame = NSRect(x: w - 36, y: (h - 20) / 2, width: 20, height: 20)
         content.addSubview(mic)
-        dots.frame = NSRect(x: w - 76, y: (h - 12) / 2, width: 30, height: 12)
+        dots.frame = NSRect(x: w - 46, y: (h - 12) / 2, width: 30, height: 12)
         dots.isHidden = true
         content.addSubview(dots)
 
-        let stop = StopButton(frame: NSRect(x: w - 36, y: (h - 30) / 2, width: 30, height: 30))
-        stop.onPress = { Takeover.trigger() }
-        content.addSubview(stop)
-
+        // No stop button while it listens: acting shrinks to the orb, which
+        // is the stop button.
         let close = CloseButton(frame: NSRect(x: 0, y: total.height - 22, width: 22, height: 22))
         close.onPress = { [weak self] in self?.onClose?() }
         root.addSubview(close)
+        closeButton = close
 
         // The small pill under the capsule.
         let captionPanel = HUD.panel(NSSize(width: 200, height: 32))
@@ -128,6 +139,40 @@ final class HUD: NSObject, NSTextFieldDelegate {
         self.mini = mini
     }
 
+    func controlTextDidChange(_ obj: Notification) { relayout() }
+
+    /// Sizes the capsule to what is typed: wider first, then more lines.
+    private func relayout() {
+        guard let pill, let glassView, let closeButton else { return }
+        let font = field.font ?? .systemFont(ofSize: 15)
+        let text = field.stringValue.isEmpty ? (field.placeholderString ?? "") : field.stringValue
+        let textWidth = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 8
+        let chrome: CGFloat = 18 + 48
+        let width = min(maxWidth, max(minWidth, textWidth + chrome))
+        let fieldWidth = width - chrome
+        let lines = textWidth > fieldWidth
+            ? ceil(field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: fieldWidth, height: 1000)).height ?? 20) : 20
+        let fieldHeight = min(lines, 20 * 5)
+        let height = max(40, fieldHeight + 20)
+        guard width != capsule.width || height != capsule.height else { return }
+        let top = pill.frame.maxY, mid = pill.frame.minX + inset + capsule.width / 2
+        capsule = NSSize(width: width, height: height)
+        let total = NSSize(width: width + inset, height: height + inset)
+        pill.setFrame(NSRect(x: mid - width / 2 - inset, y: top - total.height, width: total.width, height: total.height), display: false)
+        pill.contentView?.frame = NSRect(origin: .zero, size: total)
+        glassView.frame = NSRect(x: inset, y: 0, width: width, height: height)
+        if #available(macOS 26, *), let glass = glassView as? NSGlassEffectView {
+            glass.cornerRadius = height > 40 ? 20 : height / 2
+        } else {
+            glassView.layer?.cornerRadius = height > 40 ? 20 : height / 2
+        }
+        field.frame = NSRect(x: 18, y: height - 10 - fieldHeight, width: fieldWidth, height: fieldHeight)
+        mic.frame = NSRect(x: width - 36, y: height > 40 ? 10 : (height - 20) / 2, width: 20, height: 20)
+        dots.frame = NSRect(x: width - 46, y: height > 40 ? 14 : (height - 12) / 2, width: 30, height: 12)
+        closeButton.frame.origin = NSPoint(x: 0, y: total.height - 22)
+        pill.display()
+    }
+
     /// Top centre of the screen with the mouse, just under the menu bar.
     private func place() {
         guard let pill else { return }
@@ -138,9 +183,11 @@ final class HUD: NSObject, NSTextFieldDelegate {
     }
 
     /// Draws the capsule with a caption onto a backdrop, for docs.
-    func snapshot(to path: String, caption text: String, backdrop: NSColor) {
+    func snapshot(to path: String, caption text: String?, typed: String = "", backdrop: NSColor) {
         build()
         field.placeholderString = L("Control computer", "控制电脑")
+        field.stringValue = typed
+        relayout()
         guard let root = pill?.contentView else { return }
         let pad: CGFloat = 28
         let canvas = NSView(frame: NSRect(x: 0, y: 0, width: root.frame.width + pad * 2 + 80, height: root.frame.height + 90))
@@ -157,7 +204,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         glass.layer?.borderWidth = 1
         canvas.addSubview(glass)
         canvas.addSubview(root)
-        let label = NSTextField(labelWithString: text)
+        let label = NSTextField(labelWithString: text ?? "")
         label.font = .systemFont(ofSize: 14, weight: .semibold)
         label.alignment = .center
         label.sizeToFit()
@@ -168,7 +215,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         bubble.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.9).cgColor
         label.frame = NSRect(x: 16, y: 7, width: label.frame.width, height: 18)
         bubble.addSubview(label)
-        canvas.addSubview(bubble)
+        if text != nil { canvas.addSubview(bubble) }
         canvas.layoutSubtreeIfNeeded()
         guard let rep = canvas.bitmapImageRepForCachingDisplay(in: canvas.bounds) else { return }
         canvas.cacheDisplay(in: canvas.bounds, to: rep)
@@ -247,15 +294,15 @@ final class HUD: NSObject, NSTextFieldDelegate {
             lastWho = ""
             working(false)
             field.placeholderString = L("Control computer", "控制电脑")
-            fadeCaption(after: 5)
+            fadeCaption(after: 2.5)
         case "model":
             if lastWho != "model" { modelLine = "" }
             modelLine += text
             lastWho = "model"
             showCaption(modelLine, color: .labelColor)
         case "you":
+            // What you said isn't echoed back: captions are the model talking to you.
             lastWho = "you"
-            showCaption(text, color: .labelColor)
         case "tool":
             lastWho = "tool"
             working(true)
@@ -323,6 +370,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         field.stringValue = ""
+        relayout()
         onSubmit?(text)
     }
 }
