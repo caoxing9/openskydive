@@ -1,10 +1,12 @@
 import AppKit
 import Foundation
 
-/// Carried inside another app (Aries's `Contents/Resources/OpenSkydive.app`):
-/// then that app is the one the person sees. No Dock icon, no menu bar
-/// item, and the model and key are set in its settings, not here.
-let embedded = Bundle.main.bundlePath.contains(".app/Contents/")
+/// Run by Aries: from Aries's own copy (`~/.aries/openskydive`, as ChatGPT
+/// runs Skydive from `~/.codex/skydive`) or from inside an app bundle.
+/// Then Aries holds the settings: no menu bar item and no setup guide for
+/// the key. It keeps its Dock icon while it runs, as Skydive does.
+let embedded =
+    Bundle.main.bundlePath.contains(".app/Contents/") || Bundle.main.bundlePath.contains("/.aries/openskydive/")
 
 enum Host {
     /// Where the host app sets OpenSkydive up (Aries: Settings › Computer use).

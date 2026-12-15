@@ -96,8 +96,7 @@ let appMode = arguments.first == "app" || (Bundle.main.bundlePath.hasSuffix(".ap
 // server reads stdin on a thread of its own.
 let app = NSApplication.shared
 // The app is a Dock app like any other; the MCP server stays out of sight.
-// Carried inside Aries, it stays out of the Dock too: Aries is the app.
-app.setActivationPolicy(appMode && !embedded ? .regular : .accessory)
+app.setActivationPolicy(appMode ? .regular : .accessory)
 if overlayEnabled {
     Overlay.shared.install()
 }
