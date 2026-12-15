@@ -255,33 +255,42 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         }
     }
 
-    /// The dictation running now, if any (a `Dictation` on macOS 26).
-    private var dictation: AnyObject?
+    /// The dictation running now, if any.
+    private var dictation: Dictating?
     private var dictationCap: DispatchWorkItem?
 
+    /// What dictates: Aries's own speech model when Aries runs here (fast,
+    /// and it speaks Chinese and English mixed), else the Mac's on macOS 26.
+    private func makeDictation() -> Dictating? {
+        if let aries = AriesDictation() { return aries }
+        if #available(macOS 26, *) { return Dictation() }
+        return nil
+    }
+
     /// The capsule's mic: first click listens, the words fill the field as
-    /// they are said, second click sends them. Before macOS 26 there is no
-    /// on-device transcriber, so the mic streams to the model instead.
+    /// they are said, second click sends them. With nothing to dictate with
+    /// (no Aries, before macOS 26) the mic streams to the model instead.
     private func micClicked() {
         warn("mic clicked: session \(session != nil), dictating \(dictation != nil)")
         guard let session else { return }
-        guard #available(macOS 26, *) else {
-            session.setListening(!session.listening)
-            return
-        }
-        if let running = dictation as? Dictation {
+        if let running = dictation {
             dictationCap?.cancel()
             hud.listening(false)
             running.finish { [weak self] text in
                 guard let self, self.dictation === running else { return }
                 self.dictation = nil
                 warn("[dictated] \(text)")
-                self.hud.dictated(text)
-                if !text.isEmpty { self.hud.send() }
+                // Nothing but a full stop or two: nothing was said.
+                let words = text.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+                self.hud.dictated(words.isEmpty ? "" : text)
+                if !words.isEmpty { self.hud.send() }
             }
             return
         }
-        let new = Dictation()
+        guard let new = makeDictation() else {
+            session.setListening(!session.listening)
+            return
+        }
         dictation = new
         session.hush()
         hud.listening(true)
@@ -291,14 +300,22 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         }
         new.onError = { [weak self] message in
             warn("dictation: \(message)")
-            self?.hud.add("error", message)
+            guard let self, self.dictation === new else { return }
+            self.stopDictation()
+            self.hud.add("error", message)
         }
         new.start(locale: Settings.speechLocale) { [weak self] error in
             guard let self, self.dictation === new else { return }
             if let error {
+                warn("dictation failed to start: \(error.localizedDescription)")
                 self.dictation = nil
                 self.hud.listening(false)
-                self.hud.add("error", L("Microphone: \(error.localizedDescription)", "麦克风出错：\(error.localizedDescription)"))
+                // Aries not answering: the Mac's own dictation, or the streamed mic.
+                if new is AriesDictation, #available(macOS 26, *) {
+                    self.startMacDictation()
+                } else {
+                    self.hud.add("error", L("Microphone: \(error.localizedDescription)", "麦克风出错：\(error.localizedDescription)"))
+                }
                 return
             }
             warn("dictation on")
@@ -311,9 +328,27 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         }
     }
 
+    @available(macOS 26, *)
+    private func startMacDictation() {
+        let mac = Dictation()
+        dictation = mac
+        hud.listening(true)
+        mac.onText = { [weak self] text in
+            guard self?.dictation === mac else { return }
+            self?.hud.dictated(text)
+        }
+        mac.onError = { [weak self] message in self?.hud.add("error", message) }
+        mac.start(locale: Settings.speechLocale) { [weak self] error in
+            guard let self, self.dictation === mac, let error else { return }
+            self.dictation = nil
+            self.hud.listening(false)
+            self.hud.add("error", L("Microphone: \(error.localizedDescription)", "麦克风出错：\(error.localizedDescription)"))
+        }
+    }
+
     private func stopDictation() {
         dictationCap?.cancel()
-        if #available(macOS 26, *) { (dictation as? Dictation)?.cancel() }
+        dictation?.cancel()
         dictation = nil
         hud.listening(false)
     }
