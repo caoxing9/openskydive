@@ -178,6 +178,32 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
 
     @objc private func toggleAction() { toggle() }
 
+    /// When this run began, so a link that launched the app doesn't end the
+    /// session the launch itself started.
+    private let launched = Date()
+
+    /// `openskydive://toggle`, `openskydive://start` and `openskydive://stop`:
+    /// other apps (Aries's sidebar) bring up or put away the capsule.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where url.scheme == "openskydive" {
+            let verb = url.host ?? "toggle"
+            warn("link: \(verb)")
+            switch verb {
+            case "start": if session == nil { startSession() }
+            case "stop": stopSession()
+            default:
+                if Date().timeIntervalSince(launched) < 3 {
+                    // Launched by this very link: wait for the launch's own start.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                        if self?.session == nil { self?.startSession() }
+                    }
+                } else {
+                    toggle()
+                }
+            }
+        }
+    }
+
     func toggle() {
         if session != nil { stopSession() } else { startSession() }
     }
