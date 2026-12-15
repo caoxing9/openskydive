@@ -45,7 +45,7 @@ final class AppController: NSObject, NSTextFieldDelegate {
 
         let providers = NSMenuItem(title: "Model", action: nil, keyEquivalent: "")
         let sub = NSMenu()
-        for (id, title) in [("gemini", "Gemini Live"), ("openai", "OpenAI Realtime")] {
+        for (id, title) in [("local", "Local Model (no key)"), ("gemini", "Gemini Live"), ("openai", "OpenAI Realtime")] {
             let entry = NSMenuItem(title: title, action: #selector(pickProvider(_:)), keyEquivalent: "")
             entry.representedObject = id
             entry.target = self
@@ -55,9 +55,26 @@ final class AppController: NSObject, NSTextFieldDelegate {
         providers.submenu = sub
         menu.addItem(providers)
 
-        let key = NSMenuItem(title: "Set API Key…", action: #selector(setKey), keyEquivalent: "")
-        key.target = self
-        menu.addItem(key)
+        if Settings.provider == "local" {
+            let server = NSMenuItem(title: "Set Local Server…", action: #selector(setServer), keyEquivalent: "")
+            server.target = self
+            menu.addItem(server)
+            let lang = NSMenuItem(title: "Speech Language", action: nil, keyEquivalent: "")
+            let langs = NSMenu()
+            for (id, title) in [("zh_CN", "中文"), ("en_US", "English")] {
+                let entry = NSMenuItem(title: title, action: #selector(pickLanguage(_:)), keyEquivalent: "")
+                entry.representedObject = id
+                entry.target = self
+                entry.state = Settings.speechLocale.identifier == id ? .on : .off
+                langs.addItem(entry)
+            }
+            lang.submenu = langs
+            menu.addItem(lang)
+        } else {
+            let key = NSMenuItem(title: "Set API Key…", action: #selector(setKey), keyEquivalent: "")
+            key.target = self
+            menu.addItem(key)
+        }
         let model = NSMenuItem(title: "Set Model Id…", action: #selector(setModel), keyEquivalent: "")
         model.target = self
         menu.addItem(model)
@@ -88,16 +105,12 @@ final class AppController: NSObject, NSTextFieldDelegate {
             showPermissions()
             return
         }
-        let provider = Settings.provider
-        guard let key = Settings.apiKey(for: provider) else {
+        guard let realtime = Settings.makeProvider() else {
             setKey()
             return
         }
         AudioIO.requestAccess { [weak self] _ in
             guard let self else { return }
-            let model = Settings.model(for: provider)
-            let realtime: RealtimeProvider =
-                provider == "openai" ? OpenAIRealtime(key: key, model: model) : GeminiLive(key: key, model: model)
             let session = LiveSession(provider: realtime, voice: Settings.voice)
             session.onLine = { [weak self] who, text in DispatchQueue.main.async { self?.hud.add(who, text) } }
             session.onState = { [weak self] state in
@@ -151,7 +164,9 @@ final class AppController: NSObject, NSTextFieldDelegate {
 
     @objc private func setModel() {
         let provider = Settings.provider
-        let fallback = provider == "openai" ? OpenAIRealtime.defaultModel : GeminiLive.defaultModel
+        let fallback =
+            provider == "openai" ? OpenAIRealtime.defaultModel
+            : provider == "local" ? "qwen3-vl:30b" : GeminiLive.defaultModel
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = "Model id"
@@ -165,6 +180,29 @@ final class AppController: NSObject, NSTextFieldDelegate {
         if alert.runModal() == .alertFirstButtonReturn {
             Settings.setModel(field.stringValue.trimmingCharacters(in: .whitespaces), for: provider)
         }
+    }
+
+    @objc private func setServer() {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Local model server"
+        alert.informativeText =
+            "Any OpenAI-compatible endpoint. Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1. Leave empty for Ollama."
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = Settings.localEndpoint ?? ""
+        field.placeholderString = "http://localhost:11434/v1"
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        if alert.runModal() == .alertFirstButtonReturn {
+            Settings.localEndpoint = field.stringValue.trimmingCharacters(in: .whitespaces)
+        }
+    }
+
+    @objc private func pickLanguage(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        Settings.speechLocale = Locale(identifier: id)
+        rebuildMenu()
     }
 
     @objc private func toggleVoice() {

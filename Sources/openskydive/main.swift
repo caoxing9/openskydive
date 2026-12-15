@@ -49,8 +49,8 @@ if arguments.contains("--help") || arguments.contains("-h") {
           openskydive              Run the MCP server on stdio (what agents launch).
           openskydive doctor       Check permissions and what the server can see.
           openskydive app          Run the menu bar app with live voice sessions
-                                   (⌃⌥Space; Gemini Live or OpenAI Realtime).
-          openskydive probe <gemini|openai> [text]
+                                   (⌃⌥Space; a local model, Gemini Live or OpenAI Realtime).
+          openskydive probe <local|gemini|openai> [text]
                                    One text-only round with a live model, to check a key.
           openskydive --no-overlay Run without the on-screen cursor and border.
 

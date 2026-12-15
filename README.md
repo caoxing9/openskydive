@@ -6,7 +6,7 @@ openskydive is an open-source [MCP](https://modelcontextprotocol.io) server that
 
 Two ways in, one engine:
 
-- **OpenSkydive.app** — a menu bar app for live sessions: press **⌃⌥Space**, talk, and a realtime model (Gemini Live or OpenAI Realtime) watches your screen and drives it while it talks back. Closest to Skydive.
+- **OpenSkydive.app** — a menu bar app for live sessions: press **⌃⌥Space**, talk, and a model watches your screen and drives it while it talks back. Fully local (no key, nothing leaves your Mac), or Gemini Live / OpenAI Realtime for speed. Closest to Skydive.
 - **MCP server** — the same eyes and hands for Claude Code, Codex, Gemini CLI, Cursor and other agents, using the subscription you already have.
 
 ## Live sessions (OpenSkydive.app)
@@ -17,12 +17,23 @@ open ~/Applications/OpenSkydive.app
 ```
 
 1. Allow OpenSkydive under **Accessibility** and **Screen Recording** (System Settings → Privacy & Security), then reopen it. It asks for the microphone on the first session.
-2. Menu bar icon → **Model**: Gemini Live (default `gemini-4-live`) or OpenAI Realtime (default `gpt-realtime-2.1`); **Set API Key…** (kept in your keychain; `GEMINI_API_KEY` / `OPENAI_API_KEY` also work).
+2. Menu bar icon → **Model**: **Local Model** (no key — see below), Gemini Live (default `gemini-4-live`) or OpenAI Realtime (default `gpt-realtime-2.1`); **Set API Key…** (kept in your keychain; `GEMINI_API_KEY` / `OPENAI_API_KEY` also work).
 3. Press **⌃⌥Space** and say what you want. A panel shows what it heard, said and did; you can type there too. **Esc** stops an action; ⌃⌥Space ends the session.
 
 How it works: the mic streams to the model with echo cancellation (so it can be interrupted mid-sentence), screen frames go up when the screen changes (at most one a second, and right after every action), and the model's function calls run on the engine below — Accessibility-first targets, batched `act` steps, settle-on-change. Live sessions are billed by the provider to your key.
 
-`openskydive probe gemini "hello"` runs one text-only round to check a key and the connection.
+`openskydive probe <local|gemini|openai> "hello"` runs one text-only round to check a key or server and the connection.
+
+### Fully local
+
+No API key and nothing leaves your Mac: Apple's on-device speech recognition hears you (macOS 26+; the language pack downloads once), a local vision model behind any OpenAI-compatible server decides, and the system voice answers. It is turn-based — pause and it acts — and each turn carries the control outline as text, so even small models aim at names rather than pixels.
+
+```sh
+brew install ollama && brew services start ollama
+ollama pull qwen3-vl:30b      # ~20 GB; a 3B-active MoE vision model with tool calling
+```
+
+Then pick **Model → Local Model**. **Set Local Server…** points at LM Studio (`http://localhost:1234/v1`), llama.cpp or mlx-lm instead; **Set Model Id…** picks another model (smaller: `qwen3-vl:8b`); **Speech Language** switches between 中文 and English.
 
 Note: `make app` signs with your Developer ID or Apple Development certificate when you have one, so permissions survive rebuilds. Without one it is ad-hoc signed and macOS asks again after each rebuild (`SIGN="…"` picks an identity).
 

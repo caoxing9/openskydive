@@ -93,6 +93,38 @@ enum Settings {
         defaults.set(model, forKey: "model.\(provider)")
     }
 
+    /// The local model server (OpenAI-compatible).
+    static var localEndpoint: String? {
+        get { defaults.string(forKey: "endpoint.local").flatMap { $0.isEmpty ? nil : $0 } }
+        set { defaults.set(newValue, forKey: "endpoint.local") }
+    }
+
+    /// The language spoken to the local model: Chinese when the Mac lists
+    /// it among its languages, else the Mac's own.
+    static var speechLocale: Locale {
+        get {
+            if let id = defaults.string(forKey: "speechLocale") { return Locale(identifier: id) }
+            let chinese = Locale.preferredLanguages.contains { $0.hasPrefix("zh-Hans") || $0 == "zh" }
+            return chinese ? Locale(identifier: "zh_CN") : Locale.current
+        }
+        set { defaults.set(newValue.identifier, forKey: "speechLocale") }
+    }
+
+    /// Builds the live model the person picked.
+    static func makeProvider(_ chosen: String? = nil) -> RealtimeProvider? {
+        let provider = chosen ?? self.provider
+        let model = self.model(for: provider)
+        switch provider {
+        case "local":
+            guard #available(macOS 26, *) else { return nil }
+            return LocalModel(endpoint: localEndpoint, model: model, locale: speechLocale)
+        case "openai":
+            return apiKey(for: provider).map { OpenAIRealtime(key: $0, model: model) }
+        default:
+            return apiKey(for: provider).map { GeminiLive(key: $0, model: model) }
+        }
+    }
+
     /// The key from the keychain, else from the environment.
     static func apiKey(for provider: String) -> String? {
         if let key = Keychain.get(provider), !key.isEmpty { return key }
