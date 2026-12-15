@@ -55,8 +55,12 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         hud.onSubmit = { [weak self] text in self?.session?.send(text: text) }
         hud.onClose = { [weak self] in self?.stopSession() }
 
-        Onboarding.shared.onDone = {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { Onboarding.shared.close() }
+        // Set up (permissions, then the key): close the guide and go.
+        Onboarding.shared.onDone = { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                Onboarding.shared.close()
+                if self?.session == nil { self?.startSession() }
+            }
         }
         Onboarding.shared.showIfNeeded()
     }
@@ -141,7 +145,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             return
         }
         guard let realtime = Settings.makeProvider() else {
-            setKey()
+            Onboarding.shared.show()
             return
         }
         AudioIO.requestAccess { [weak self] _ in
