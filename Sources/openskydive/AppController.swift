@@ -52,6 +52,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             }
             // And what it looks like while it thinks.
             hud.add("you", "")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [self] in hud.add("tool", L("Opening Feishu", "打开 飞书")) }
             // Then acting: the arrow glides out and clicks.
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
                 let f = NSScreen.main?.frame ?? .zero

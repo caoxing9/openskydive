@@ -149,7 +149,8 @@ final class LiveSession {
         pendingTools += 1
         lock.unlock()
         state = .acting
-        onLine?("tool", LiveSession.describe(name, args))
+        onLine?("tool", Toolbox.saying(name, args))
+        Toolbox.progress = { [weak self] text in self?.onLine?("tool", text) }
         tools.async { [weak self] in
             guard let self, self.state != .ended else { return }
             let result = self.toolbox.call(name, args)
