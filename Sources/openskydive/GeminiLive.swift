@@ -55,6 +55,9 @@ final class GeminiLive: RealtimeProvider {
             "sessionResumption": [:] as JSON,
         ]
         body["outputAudioTranscription"] = [:] as JSON
+        // Lets the model stay silent when what it heard wasn't for it (the
+        // room, the person talking to someone else) instead of answering every turn.
+        body["proactivity"] = ["proactiveAudio": true]
         setup = body
         open()
     }
