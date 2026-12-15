@@ -1,0 +1,102 @@
+# openskydive
+
+**Let any AI agent see and drive your Mac — fast.**
+
+openskydive is an open-source [MCP](https://modelcontextprotocol.io) server that gives Claude Code, Codex, Gemini CLI, Cursor or any MCP client eyes and hands on macOS. Inspired by OpenAI's Skydive, but model-agnostic: it uses the agent and subscription you already have.
+
+## Why it is fast
+
+Classic computer use is a slow loop: screenshot → upload → model thinks → one click → repeat. Most of the time goes to round trips and re-reading pixels. openskydive cuts both:
+
+- **Accessibility first, pixels second.** `observe` returns the front app's controls as a compact outline with ids and frames, read straight from the macOS Accessibility tree in tens of milliseconds. The model aims at `e12`, `"Save"` or `"button:Save"` instead of guessing coordinates. Screenshots are there when the outline is not enough (canvas, images, games).
+- **Many steps per round trip.** `act` runs a whole sequence (open, click, type, wait for, …) in one call, locally, and returns only the result. The model plans; openskydive executes.
+- **No fixed sleeps.** Between steps it waits until the UI actually settles (AX state and a tiny screen fingerprint stop changing), usually 100–200 ms.
+- **Direct presses.** Buttons, links and menu items are pressed through Accessibility — no mouse travel, and your cursor stays where it is.
+- **Fast typing.** Unicode keystrokes for short text, clipboard paste (restored afterwards) for long text.
+
+## You stay in control
+
+- A purple border shows which display the agent is driving, and its own cursor and ripples show each click.
+- **Press Esc** at any time: the action underway stops, and the agent is told you took over.
+- Everything runs locally. No server, no telemetry, nothing leaves your Mac except what your agent sends to its own model.
+
+## Install
+
+Requires macOS 14+ and Swift 5.10+ (Xcode or Command Line Tools).
+
+```sh
+git clone https://github.com/caoxing9/openskydive
+cd openskydive
+make install            # builds a release binary into ~/.local/bin/openskydive
+openskydive doctor      # checks permissions and shows what it can see
+```
+
+### Permissions
+
+macOS grants **Accessibility** (required) and **Screen Recording** (for screenshots) to the app that launches the server — your terminal, Claude, Codex, Cursor, Aries… Allow that app in System Settings → Privacy & Security, then restart it. The `permissions` tool (or `openskydive doctor`) tells you what is missing.
+
+## Use it with your agent
+
+**Claude Code**
+
+```sh
+claude mcp add openskydive -- ~/.local/bin/openskydive
+```
+
+**Codex** (`~/.codex/config.toml`)
+
+```toml
+[mcp_servers.openskydive]
+command = "/Users/you/.local/bin/openskydive"
+```
+
+**Gemini CLI** (`~/.gemini/settings.json`), **Cursor** (`~/.cursor/mcp.json`) and others
+
+```json
+{ "mcpServers": { "openskydive": { "command": "/Users/you/.local/bin/openskydive" } } }
+```
+
+Then just ask: *"Open Safari, search for the weather in Paris and tell me tomorrow's high."*
+
+## Tools
+
+| Tool | What it does |
+| --- | --- |
+| `observe` | Front app, windows, and an outline of controls and text with ids and frames. Optional screenshot. |
+| `act` | Runs `click`, `type`, `key`, `scroll`, `drag`, `open`, `wait`, `wait_for` steps in a row, settling between them; stops at the first failure; returns the new outline. |
+| `click` | By id, text, `role:text` or `x,y`. Right/double clicks and modifiers. |
+| `type` | Into a target (focusing it first) or the focused control; `replace`, `submit`. |
+| `key` | `cmd+t`, `return`, `cmd+shift+4`; several separated by spaces. |
+| `scroll` / `drag` | At or between targets. |
+| `open` | An app (name or bundle id), a URL or a file. |
+| `find` | Find elements by text without a full observe. |
+| `permissions` | Check or request Accessibility and Screen Recording. |
+
+Targets: `"e12"` (id from the latest observe), `"Save"` (visible text), `"button:Save"`, `"textfield:Search"`, or `"640,360"` in screenshot pixels. All coordinates are screenshot pixels of the display holding the focused window (scaled to at most 1280 px on the long edge; set `OPENSKYDIVE_MAX_EDGE` to change it).
+
+Example `act` call:
+
+```json
+{
+  "steps": [
+    { "action": "open", "app": "Safari", "url": "https://duckduckgo.com" },
+    { "action": "type", "target": "searchfield:Search", "text": "weather paris", "submit": true },
+    { "action": "wait_for", "text": "Paris" }
+  ]
+}
+```
+
+## Options
+
+- `--no-overlay` or `OPENSKYDIVE_OVERLAY=0` — no border or agent cursor.
+- `OPENSKYDIVE_MAX_EDGE` — screenshot size (default 1280).
+
+## Roadmap
+
+- Local vision model (MLX) to ground clicks in apps with no Accessibility tree, without a round trip to the big model.
+- Streaming mode: live screen changes pushed to realtime multimodal models, plus voice.
+- Windows and Linux backends behind the same MCP tools.
+
+## License
+
+MIT
