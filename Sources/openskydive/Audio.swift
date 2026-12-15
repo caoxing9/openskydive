@@ -1,4 +1,5 @@
 import AVFoundation
+import ObjCCatch
 import Foundation
 
 /// Mic in and voice out on one engine with Apple's voice processing on, so
@@ -109,7 +110,18 @@ final class AudioIO {
 
     private func startMic(voiceProcessing: Bool) throws {
         let input = engine.inputNode
-        if voiceProcessing { try input.setVoiceProcessingEnabled(true) }
+        if voiceProcessing {
+            // After a device change this can raise an Objective-C exception,
+            // which would take the whole app down: caught, it is an error, and
+            // the caller falls back to the plain microphone.
+            var thrown: Error?
+            var caught: NSError?
+            let ok = OSDCatch({
+                do { try input.setVoiceProcessingEnabled(true) } catch { thrown = error }
+            }, &caught)
+            if let thrown { throw thrown }
+            if !ok { throw caught ?? ToolError("Voice processing failed.") }
+        }
         self.voiceProcessing = voiceProcessing
         let inFormat = input.outputFormat(forBus: 0)
         guard inFormat.sampleRate > 0, inFormat.channelCount > 0 else { throw ToolError("No microphone input.") }
@@ -134,7 +146,7 @@ final class AudioIO {
             try engine.start()
         } catch {
             input.removeTap(onBus: 0)
-            if voiceProcessing { try? input.setVoiceProcessingEnabled(false) }
+            if voiceProcessing { _ = OSDCatch({ try? input.setVoiceProcessingEnabled(false) }, nil) }
             throw error
         }
     }
