@@ -82,7 +82,7 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @keyframes draw { 0% { stroke-dashoffset: 200; } 55%, 85% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -200; } }
 
-  .replies { position: absolute; left: 33%; top: 21%; display: flex; flex-direction: column; gap: 8px; z-index: 5; }
+  .replies { position: absolute; left: 30%; top: 21%; display: flex; flex-direction: column; gap: 8px; z-index: 5; }
   .reply { background: #fff; color: #111; padding: .5em 1em; border-radius: 999px; box-shadow: 0 6px 18px rgba(0,0,0,.18); font-size: clamp(10px, 1.3vw, 15px); animation: pop .25s ease-out; }
 
   .pointer { position: absolute; width: 2.4%; min-width: 16px; left: 50%; top: 18%; opacity: 0; transition: left .65s cubic-bezier(.45,0,.25,1), top .65s cubic-bezier(.45,0,.25,1), opacity .25s; z-index: 6;
@@ -294,7 +294,7 @@ make install       # ~/.local/bin/openskydive (MCP server)</pre>
 
     // Done: the reply, the status line goes.
     $('capsule').classList.remove('busy'); status(null);
-    $('replies').innerHTML = `<div class="reply">${t('Sent “hi” to Boris.', '已经给 Boris 发了“你好”。')}</div>`;
+    $('replies').innerHTML = `<div class="reply">${t('Sent.', '发好了。')}</div>`;
     await sleep(2600); if (!ok()) return;
     pointer.classList.remove('on');
     await sleep(2200); if (ok()) run();

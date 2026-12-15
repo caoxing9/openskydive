@@ -31,6 +31,7 @@ and a pointer of its own glides across your screen doing it while the model talk
 - **Fast.** Reads the macOS Accessibility tree in tens of milliseconds and aims at names (`"Save"`, `button:Send`) instead of guessing pixels; runs many steps per round trip; waits for the UI to settle instead of sleeping.
 - **It doesn't take your mouse.** Its own arrow glides to each target; clicks press the control through Accessibility or go straight to the app's window, and desktop icons are placed by Finder. Only the Dock, the menu bar and open menus borrow the real pointer, for an instant.
 - **You can watch it.** A status line under the capsule names each step (*"Opening Feishu"*, *"Typing “hi”"*), with Aries's magic circle turning while it thinks; every click ripples. Esc stops it at the next step.
+- **It keeps quiet.** No announcing steps (the status line shows them), replies of one short sentence, and nothing at all to chatter in the room that wasn't meant for it.
 - **Native and small.** One Swift binary, no Electron, no Python, no browser. MIT licensed.
 
 |  | OpenSkydive | OpenAI Skydive | Screenshot-loop computer use |
@@ -145,6 +146,7 @@ Pick **Model → Local Model** in the menu bar. Apple's on-device speech recogni
 - `OPENSKYDIVE_POINTER=real` — drive the real pointer instead of its own (as before).
 - `OPENSKYDIVE_GLIDE=0` — jump instead of gliding the pointer (faster, less watchable).
 - `OPENSKYDIVE_PREVIEW_REPLIES="a|b"` — show the capsule, status line and replies without a session, to look at the UI.
+- `open openskydive://toggle` (or `start`, `stop`) — bring up or put away the capsule from another app or a script; Aries's sidebar button uses it.
 - `OPENSKYDIVE_MAX_EDGE` — screenshot size (default 1280).
 - `openskydive probe <gemini|openai|local> "text"` — one round with a provider, to check a key.
 - `openskydive setup-preview <dir> [en|zh]` — renders the setup guide to PNGs.
