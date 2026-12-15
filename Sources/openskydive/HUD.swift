@@ -565,8 +565,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
         captionPanel.ignoresMouseEvents = false
 
         // Under the capsule, kept on its screen.
-        // The thinking orb comes first, right under the capsule; replies go below it.
-        let below: CGFloat = thinkingShown ? 46 : 6
+        // The status line's place is always kept, so replies don't jump when it comes and goes.
+        let below: CGFloat = 46
         // Bubbles line up with the capsule's left edge; their close buttons
         // sit in the same column as the capsule's own.
         var origin = NSPoint(x: pill.frame.minX + inset - corner, y: pill.frame.minY + margin - below - height)
