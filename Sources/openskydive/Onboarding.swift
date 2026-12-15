@@ -509,6 +509,32 @@ final class DragDock {
     private var celebrating = false
     private var after: String?
 
+    enum Side { case below, right, left, inside }
+    private var placed: Side?
+
+    /// Under System Settings' window, where it hides none of the list;
+    /// beside it where there is no room below; inside the window's bottom
+    /// only when the window fills the screen.
+    static func place(_ settings: NSRect) -> (Side, NSRect) {
+        let area = NSScreen.screens.first { $0.frame.intersects(settings) }?.visibleFrame
+            ?? NSScreen.main?.visibleFrame ?? settings
+        let height: CGFloat = 116, inset: CGFloat = 10, gap: CGFloat = 8
+        let sideWidth: CGFloat = 340, sideHeight: CGFloat = 140
+        if settings.minY - gap - height >= area.minY {
+            return (.below, NSRect(x: settings.minX + inset, y: settings.minY - gap - height,
+                                   width: settings.width - inset * 2, height: height))
+        }
+        let y = min(max(area.minY, settings.minY + inset), area.maxY - sideHeight)
+        if settings.maxX + gap + sideWidth <= area.maxX {
+            return (.right, NSRect(x: settings.maxX + gap, y: y, width: sideWidth, height: sideHeight))
+        }
+        if settings.minX - gap - sideWidth >= area.minX {
+            return (.left, NSRect(x: settings.minX - gap - sideWidth, y: y, width: sideWidth, height: sideHeight))
+        }
+        return (.inside, NSRect(x: settings.minX + inset, y: settings.minY + inset,
+                                width: settings.width - inset * 2, height: height))
+    }
+
     func show(for what: String) {
         if celebrating {
             after = what
@@ -526,7 +552,14 @@ final class DragDock {
             hide()
             return
         }
-        let frame = NSRect(x: settings.minX + 10, y: settings.minY + 10, width: settings.width - 20, height: 116)
+        let (side, frame) = DragDock.place(settings)
+        if side != placed {
+            placed = side
+            let symbol = side == .right ? "arrow.left" : side == .left ? "arrow.right" : "arrow.up"
+            arrow.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 26, weight: .bold))
+            text.preferredMaxLayoutWidth = frame.width - 98
+        }
         if !panel.isVisible {
             target = frame
             row.done = false
@@ -672,6 +705,10 @@ final class DragDock {
         arrow.translatesAutoresizingMaskIntoConstraints = false
         bg.addSubview(arrow)
         text.translatesAutoresizingMaskIntoConstraints = false
+        // Beside the window the bar is narrow: the line takes two rows.
+        text.maximumNumberOfLines = 2
+        text.lineBreakMode = .byWordWrapping
+        text.cell?.wraps = true
         bg.addSubview(text)
         row.translatesAutoresizingMaskIntoConstraints = false
         bg.addSubview(row)
