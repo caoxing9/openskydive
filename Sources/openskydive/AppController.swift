@@ -227,7 +227,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
     }
 
     @objc private func showPermissions() {
-        Onboarding.shared.show()
+        Onboarding.shared.show(manual: true)
     }
 
     /// macOS applies Screen Recording only to a fresh process.

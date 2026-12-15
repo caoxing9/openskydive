@@ -11,6 +11,10 @@ final class HUD: NSObject, NSTextFieldDelegate {
     var onClose: (() -> Void)?
 
     private var pill: KeyPanel?
+    /// While it works the capsule shrinks to this: a small orb with a
+    /// spinning ring that stops the action when clicked (as Skydive does).
+    private var mini: NSPanel?
+    private var collapsed = false
     private var captionPanel: NSPanel?
     private var captionGlass: NSView?
     private let field = NSTextField()
@@ -111,6 +115,17 @@ final class HUD: NSObject, NSTextFieldDelegate {
 
         self.pill = pill
         self.captionPanel = captionPanel
+
+        let side: CGFloat = 40
+        let mini = HUD.panel(NSSize(width: side, height: side))
+        let (orb, orbContent) = HUD.glass(NSSize(width: side, height: side), radius: side / 2)
+        mini.contentView = orb
+        let ring = Spinner(frame: NSRect(x: 4, y: 4, width: side - 8, height: side - 8))
+        orbContent.addSubview(ring)
+        let miniStop = StopButton(frame: NSRect(x: 11, y: 11, width: side - 22, height: side - 22))
+        miniStop.onPress = { Takeover.trigger() }
+        orbContent.addSubview(miniStop)
+        self.mini = mini
     }
 
     /// Top centre of the screen with the mouse, just under the menu bar.
@@ -171,7 +186,38 @@ final class HUD: NSObject, NSTextFieldDelegate {
         pill?.orderFrontRegardless()
     }
 
+    /// Shrinks to the orb while acting, so the capsule doesn't sit over what
+    /// is being worked on; back to the capsule when it listens again.
+    private func collapse(_ on: Bool) {
+        guard let pill, let mini, on != collapsed else { return }
+        collapsed = on
+        if on {
+            let capsuleMidX = pill.frame.minX + inset + capsule.width / 2
+            mini.setFrameOrigin(NSPoint(x: capsuleMidX - mini.frame.width / 2, y: pill.frame.maxY - mini.frame.height))
+            mini.alphaValue = 0
+            mini.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                pill.animator().alphaValue = 0
+                mini.animator().alphaValue = 1
+            } completionHandler: {
+                if self.collapsed { pill.orderOut(nil) }
+            }
+        } else {
+            pill.alphaValue = 0
+            pill.orderFrontRegardless()
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.18
+                pill.animator().alphaValue = 1
+                mini.animator().alphaValue = 0
+            } completionHandler: {
+                if !self.collapsed { mini.orderOut(nil) }
+            }
+        }
+    }
+
     private func working(_ on: Bool) {
+        collapse(on)
         dots.isHidden = !on
         dots.active = on
         mic.isHidden = on
@@ -238,8 +284,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
         content.addSubview(caption)
         captionPanel.contentView = outer
         let capsuleMidX = pill.frame.minX + inset + capsule.width / 2
+        let bottom = collapsed ? (mini?.frame.minY ?? pill.frame.minY) : pill.frame.minY
         captionPanel.setFrame(
-            NSRect(x: capsuleMidX - width / 2, y: pill.frame.minY - height - 8, width: width, height: height),
+            NSRect(x: capsuleMidX - width / 2, y: bottom - height - 8, width: width, height: height),
             display: true)
         captionPanel.alphaValue = 1
         captionPanel.orderFrontRegardless()
@@ -262,6 +309,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
     func hideSoon() {
         state(.ended, label: "")
         let work = DispatchWorkItem { [weak self] in
+            self?.collapsed = false
+            self?.mini?.orderOut(nil)
+            self?.pill?.alphaValue = 1
             self?.pill?.orderOut(nil)
             self?.captionPanel?.orderOut(nil)
         }
@@ -275,6 +325,34 @@ final class HUD: NSObject, NSTextFieldDelegate {
         field.stringValue = ""
         onSubmit?(text)
     }
+}
+
+/// A ring that turns around the mini orb while it works.
+final class Spinner: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        let ring = CAShapeLayer()
+        ring.frame = bounds
+        ring.path = CGPath(ellipseIn: bounds.insetBy(dx: 1.5, dy: 1.5), transform: nil)
+        ring.fillColor = nil
+        ring.strokeColor = NSColor.systemPurple.cgColor
+        ring.lineWidth = 2.5
+        ring.lineCap = .round
+        ring.strokeStart = 0
+        ring.strokeEnd = 0.3
+        layer?.addSublayer(ring)
+        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+        spin.fromValue = 0
+        spin.toValue = -2 * Double.pi
+        spin.duration = 0.9
+        spin.repeatCount = .infinity
+        ring.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+        ring.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        ring.add(spin, forKey: "spin")
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 /// The small round close button on the capsule's corner: ends the session.
