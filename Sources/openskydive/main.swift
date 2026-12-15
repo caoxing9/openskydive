@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 enum Version {
-    static let string = "0.2.0"
+    static let string = "0.3.0"
 }
 
 /// Everything not meant for the MCP client goes to stderr: stdout carries
@@ -67,6 +67,7 @@ if arguments.first == "probe" {
 // Renders the setup guide's pages to PNGs (for docs and design checks).
 if arguments.first == "setup-preview", arguments.count > 1 {
     _ = NSApplication.shared
+    if arguments.count > 2 { interfaceLanguage = arguments[2] }
     Onboarding.shared.snapshot(to: arguments[1])
     exit(0)
 }

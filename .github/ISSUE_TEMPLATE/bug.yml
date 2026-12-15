@@ -1,0 +1,19 @@
+name: Bug report
+description: Something didn't work
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you asked for, what it did, and what you expected.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Setup
+      description: macOS version, model (Gemini / OpenAI / local) or MCP client, `openskydive --version`
+  - type: textarea
+    attributes:
+      label: Log
+      description: The relevant lines of ~/Library/Logs/OpenSkydive.log (remove anything private).
+      render: text
