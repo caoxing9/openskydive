@@ -319,7 +319,23 @@ final class Overlay {
         guard installed, Input.ownPointer else { return }
         DispatchQueue.main.async { [self] in
             busy = on
-            if !on { restartIdle() }
+            if !on {
+                // Done thinking: the orb goes at once, so it never sits on the replies.
+                for layer in layers {
+                    let orb = layer.cursor.sublayers?.first { $0.name == "orb" }
+                    if let orb, orb.opacity > 0 {
+                        CATransaction.begin()
+                        CATransaction.setAnimationDuration(0.2)
+                        layer.cursor.opacity = 0
+                        CATransaction.commit()
+                        cursor = nil
+                        lock.lock()
+                        last = nil
+                        lock.unlock()
+                    }
+                }
+                restartIdle()
+            }
             for layer in layers {
                 let parts = layer.cursor.sublayers ?? []
                 parts.first { $0.name == "ring" }?.add(Overlay.turn(seconds: on ? 0.9 : 4), forKey: "turn")
