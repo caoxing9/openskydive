@@ -92,37 +92,21 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         item.button?.contentTintColor = nil
     }
 
-    /// The menu bar mark, from the app icon: the magic circle (a ring and the
-    /// eight-pointed star) and four marks round it, as a template so it
-    /// follows the menu bar. A session running lights the point at its heart.
+    /// The menu bar mark, from the app icon: Aries's eight-pointed star, as
+    /// a template so it follows the menu bar; drawn bolder while a session runs.
     static func statusIcon(live: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
-            let c = NSPoint(x: 9, y: 9), r: CGFloat = 6.2
-            NSColor.black.setStroke()
-            NSColor.black.setFill()
-            let ring = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-            ring.lineWidth = 1.2
-            ring.stroke()
+            let c = NSPoint(x: 9, y: 9), sr: CGFloat = 7.4
             let star = NSBezierPath()
-            let sr = r - 1.6
             for i in 0...8 {
                 let a = (90 - CGFloat((i * 3) % 8) * 45) * .pi / 180
                 let q = NSPoint(x: c.x + cos(a) * sr, y: c.y + sin(a) * sr)
                 if i == 0 { star.move(to: q) } else { star.line(to: q) }
             }
-            star.lineWidth = 0.9
+            star.lineWidth = live ? 1.7 : 1.2
             star.lineJoinStyle = .round
+            NSColor.black.setStroke()
             star.stroke()
-            for k in 0..<4 {
-                let a = CGFloat(k) * .pi / 2
-                let tick = NSBezierPath()
-                tick.move(to: NSPoint(x: c.x + cos(a) * (r + 1.3), y: c.y + sin(a) * (r + 1.3)))
-                tick.line(to: NSPoint(x: c.x + cos(a) * (r + 2.7), y: c.y + sin(a) * (r + 2.7)))
-                tick.lineWidth = 1.2
-                tick.lineCapStyle = .round
-                tick.stroke()
-            }
-            if live { NSBezierPath(ovalIn: NSRect(x: c.x - 1.5, y: c.y - 1.5, width: 3, height: 3)).fill() }
             return true
         }
         image.isTemplate = true
