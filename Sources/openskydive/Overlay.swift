@@ -172,67 +172,101 @@ final class Overlay {
         if duration > 0, !Thread.isMainThread { usleep(useconds_t((duration + 0.03) * 1_000_000)) }
     }
 
-    /// The agent's pointer and its loading mark in one: a small orb, a white
-    /// core in a ring of the icon's purple running into blue and pink. The
-    /// ring turns slowly; while the agent thinks or works it spins and the
-    /// core breathes. Centred on (0, 0), where it clicks.
+    /// Aries's neon: hot pink into cyan, as on its icon.
+    static let neon: [CGColor] = [
+        NSColor(srgbRed: 1.00, green: 0.31, blue: 0.78, alpha: 1),
+        NSColor(srgbRed: 1.00, green: 0.44, blue: 0.68, alpha: 1),
+        NSColor(srgbRed: 0.22, green: 0.88, blue: 1.00, alpha: 1),
+    ].map(\.cgColor)
+    static let pink = NSColor(srgbRed: 1.00, green: 0.31, blue: 0.78, alpha: 1)
+
+    /// A stroke in the neon gradient: the gradient, masked by the path.
+    private static func neonStroke(_ path: CGPath, width: CGFloat, box: CGRect, name: String) -> CAGradientLayer {
+        let g = CAGradientLayer()
+        g.name = name
+        g.frame = box
+        g.colors = neon
+        g.startPoint = CGPoint(x: 0, y: 1)
+        g.endPoint = CGPoint(x: 1, y: 0)
+        let shape = CAShapeLayer()
+        shape.frame = CGRect(origin: .zero, size: box.size)
+        shape.path = path
+        shape.fillColor = nil
+        shape.strokeColor = NSColor.black.cgColor
+        shape.lineWidth = width
+        shape.lineCap = .round
+        shape.lineJoin = .round
+        g.mask = shape
+        return g
+    }
+
+    /// The agent's pointer and its loading mark in one. Thinking, it is Aries's
+    /// magic circle in small — two rings and the eight-pointed star on a dark
+    /// disc, in neon — cast as Aries casts it while it loads: the rings turn one
+    /// way, the star the other, drawn in its one stroke and drawn again.
+    /// Acting, it is the arrow (`arrow()`). Centred on (0, 0), where it clicks.
     static func pointer() -> CALayer {
         let root = CALayer()
         root.bounds = .zero
         let orb = CALayer()
         orb.name = "orb"
+        orb.shadowColor = pink.cgColor
+        orb.shadowOpacity = 0.8
+        orb.shadowRadius = 5
+        orb.shadowOffset = .zero
         root.addSublayer(orb)
-        let size: CGFloat = 22, line: CGFloat = 3.5
-        let box = CGRect(x: -size / 2, y: -size / 2, width: size, height: size)
 
-        // A soft halo of the same colours.
-        let halo = CALayer()
-        halo.frame = box
-        halo.cornerRadius = size / 2
-        halo.backgroundColor = NSColor.white.withAlphaComponent(0.4).cgColor
-        halo.shadowColor = NSColor(calibratedRed: 0.55, green: 0.38, blue: 1, alpha: 1).cgColor
-        halo.shadowOpacity = 0.55
-        halo.shadowRadius = 7
-        halo.shadowOffset = .zero
-        orb.addSublayer(halo)
+        let r: CGFloat = 15
+        let box = CGRect(x: -r, y: -r, width: r * 2, height: r * 2)
+        let disc = CALayer()
+        disc.frame = box
+        disc.cornerRadius = r
+        disc.backgroundColor = NSColor(srgbRed: 0.07, green: 0.09, blue: 0.22, alpha: 0.92).cgColor
+        orb.addSublayer(disc)
 
-        let ring = CAGradientLayer()
-        ring.name = "ring"
-        ring.type = .conic
-        ring.frame = box
-        ring.startPoint = CGPoint(x: 0.5, y: 0.5)
-        ring.endPoint = CGPoint(x: 0.5, y: 0)
-        ring.colors = [
-            NSColor(calibratedRed: 0.49, green: 0.30, blue: 0.98, alpha: 1),
-            NSColor(calibratedRed: 0.27, green: 0.55, blue: 1.00, alpha: 1),
-            NSColor(calibratedRed: 0.93, green: 0.42, blue: 0.82, alpha: 1),
-            NSColor(calibratedRed: 0.49, green: 0.30, blue: 0.98, alpha: 1),
-        ].map(\.cgColor)
-        let band = CAShapeLayer()
-        band.frame = CGRect(origin: .zero, size: box.size)
-        band.path = CGPath(ellipseIn: band.bounds.insetBy(dx: line / 2, dy: line / 2), transform: nil)
-        band.fillColor = nil
-        band.strokeColor = NSColor.black.cgColor
-        band.lineWidth = line
-        ring.mask = band
-        ring.add(Overlay.turn(seconds: 4), forKey: "turn")
-        orb.addSublayer(ring)
+        let rings = CGMutablePath()
+        rings.addEllipse(in: CGRect(x: 1.6, y: 1.6, width: r * 2 - 3.2, height: r * 2 - 3.2))
+        rings.addEllipse(in: CGRect(x: 4, y: 4, width: r * 2 - 8, height: r * 2 - 8))
+        orb.addSublayer(neonStroke(rings, width: 1.1, box: box, name: "rings"))
 
-        let core = CALayer()
-        core.name = "core"
-        let c: CGFloat = size - line * 2 - 3
-        core.frame = CGRect(x: -c / 2, y: -c / 2, width: c, height: c)
-        core.cornerRadius = c / 2
-        core.backgroundColor = NSColor.white.cgColor
-        core.shadowColor = NSColor.black.cgColor
-        core.shadowOpacity = 0.15
-        core.shadowRadius = 1.5
-        core.shadowOffset = CGSize(width: 0, height: -0.5)
-        orb.addSublayer(core)
+        // {8/3}: from the top, every third of eight points, in one stroke.
+        let star = CGMutablePath()
+        let sr: CGFloat = r - 5
+        for i in 0...8 {
+            let a = (-90 + CGFloat((i * 3) % 8) * 45) * .pi / 180
+            let q = CGPoint(x: r + cos(a) * sr, y: r - sin(a) * sr)
+            if i == 0 { star.move(to: q) } else { star.addLine(to: q) }
+        }
+        orb.addSublayer(neonStroke(star, width: 1.1, box: box, name: "star"))
+        cast(orb, thinking: false)
 
         root.addSublayer(arrow())
         root.opacity = 0
         return root
+    }
+
+    /// The circle's motion: slow at rest; thinking, the rings and the star
+    /// turn against each other and the star is drawn, held, and let go.
+    static func cast(_ orb: CALayer, thinking: Bool) {
+        let parts = orb.sublayers ?? []
+        let rings = parts.first { $0.name == "rings" }
+        let star = parts.first { $0.name == "star" }
+        rings?.add(turn(seconds: thinking ? 2.4 : 10), forKey: "turn")
+        let back = turn(seconds: thinking ? 3.2 : 14)
+        back.toValue = 2 * CGFloat.pi
+        star?.add(back, forKey: "turn")
+        guard let shape = star?.mask as? CAShapeLayer else { return }
+        if thinking {
+            let draw = CAKeyframeAnimation(keyPath: "strokeEnd")
+            draw.values = [0, 1, 1, 0]
+            draw.keyTimes = [0, 0.55, 0.85, 1]
+            draw.duration = 1.8
+            draw.repeatCount = .infinity
+            draw.timingFunctions = [CAMediaTimingFunction(name: .easeInEaseOut), .init(name: .linear), .init(name: .easeIn)]
+            shape.add(draw, forKey: "draw")
+        } else {
+            shape.removeAnimation(forKey: "draw")
+        }
     }
 
     /// The pointer while it acts: an arrow like the system's, filled with the
@@ -258,19 +292,15 @@ final class Overlay {
         edge.strokeColor = NSColor.white.cgColor
         edge.lineWidth = 3
         edge.lineJoin = .round
-        edge.shadowColor = NSColor.black.cgColor
-        edge.shadowOpacity = 0.4
-        edge.shadowRadius = 2.5
-        edge.shadowOffset = CGSize(width: 0.5, height: -1.5)
+        edge.shadowColor = Overlay.pink.cgColor
+        edge.shadowOpacity = 0.7
+        edge.shadowRadius = 4
+        edge.shadowOffset = .zero
         group.addSublayer(edge)
 
         let fill = CAGradientLayer()
         fill.frame = box
-        fill.colors = [
-            NSColor(calibratedRed: 0.49, green: 0.30, blue: 0.98, alpha: 1),
-            NSColor(calibratedRed: 0.27, green: 0.55, blue: 1.00, alpha: 1),
-            NSColor(calibratedRed: 0.93, green: 0.42, blue: 0.82, alpha: 1),
-        ].map(\.cgColor)
+        fill.colors = Overlay.neon
         fill.startPoint = CGPoint(x: 0, y: 1)
         fill.endPoint = CGPoint(x: 1, y: 0)
         let mask = CAShapeLayer()
@@ -313,7 +343,7 @@ final class Overlay {
         return turn
     }
 
-    /// While the agent works its orb spins fast and breathes; it shows
+    /// While the agent thinks its circle is cast (see `cast`); it shows
     /// up where the person's pointer is if it isn't out yet.
     func thinking(_ on: Bool, at spot: CGPoint? = nil) {
         guard installed, Input.ownPointer else { return }
@@ -337,20 +367,8 @@ final class Overlay {
                 restartIdle()
             }
             for layer in layers {
-                let parts = layer.cursor.sublayers ?? []
-                parts.first { $0.name == "ring" }?.add(Overlay.turn(seconds: on ? 0.9 : 4), forKey: "turn")
-                let core = parts.first { $0.name == "core" }
-                if on {
-                    let breathe = CABasicAnimation(keyPath: "transform.scale")
-                    breathe.fromValue = 1
-                    breathe.toValue = 0.7
-                    breathe.duration = 0.7
-                    breathe.autoreverses = true
-                    breathe.repeatCount = .infinity
-                    breathe.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                    core?.add(breathe, forKey: "breathe")
-                } else {
-                    core?.removeAnimation(forKey: "breathe")
+                if let orb = layer.cursor.sublayers?.first(where: { $0.name == "orb" }) {
+                    Overlay.cast(orb, thinking: on)
                 }
             }
             // Thinking has its place under the capsule, wherever the orb was.
@@ -414,8 +432,8 @@ final class Overlay {
         let r: CGFloat = 18
         ripple.path = CGPath(ellipseIn: CGRect(x: -r, y: -r, width: r * 2, height: r * 2), transform: nil)
         ripple.position = p
-        ripple.fillColor = NSColor.systemPurple.withAlphaComponent(0.25).cgColor
-        ripple.strokeColor = NSColor.systemPurple.cgColor
+        ripple.fillColor = Overlay.pink.withAlphaComponent(0.2).cgColor
+        ripple.strokeColor = Overlay.pink.cgColor
         ripple.lineWidth = 2
         root.insertSublayer(ripple, below: pointer)
         let scale = CABasicAnimation(keyPath: "transform.scale")
