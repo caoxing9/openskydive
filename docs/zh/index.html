@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenSkydive — 开源的 Mac 语音电脑操作，Skydive 开源替代与 MCP 服务</title>
+<meta name="description" content="免费开源的 macOS 电脑操作：对胶囊说一句，它用自己的指针在你的应用里完成，不抢鼠标。支持 Gemini Live、OpenAI Realtime 和本地模型，也是 Claude Code、Codex、Cursor 可用的 MCP 服务。">
+<link rel="canonical" href="https://caoxing9.github.io/openskydive/zh/">
+<link rel="alternate" hreflang="en" href="https://caoxing9.github.io/openskydive/">
+<link rel="alternate" hreflang="zh-CN" href="https://caoxing9.github.io/openskydive/zh/">
+<link rel="alternate" hreflang="x-default" href="https://caoxing9.github.io/openskydive/">
+<link rel="icon" href="../icon.png">
+<link rel="apple-touch-icon" href="../icon.png">
+<link rel="alternate" type="text/plain" title="llms.txt" href="https://caoxing9.github.io/openskydive/llms.txt">
+<meta name="google-site-verification" content="IzGLW4eCwQ5q7MOkgwIXWCkoSwIvsZJQ42Gne-7BWeU">
+<meta name="theme-color" content="#090c1f">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="OpenSkydive">
+<meta property="og:title" content="OpenSkydive — 开源的 Mac 语音电脑操作，Skydive 开源替代与 MCP 服务">
+<meta property="og:description" content="免费开源的 macOS 电脑操作：对胶囊说一句，它用自己的指针在你的应用里完成，不抢鼠标。支持 Gemini Live、OpenAI Realtime 和本地模型，也是 Claude Code、Codex、Cursor 可用的 MCP 服务。">
+<meta property="og:url" content="https://caoxing9.github.io/openskydive/zh/">
+<meta property="og:image" content="https://caoxing9.github.io/openskydive/og.png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="838">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:locale:alternate" content="en_US">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="OpenSkydive — 开源的 Mac 语音电脑操作，Skydive 开源替代与 MCP 服务">
+<meta name="twitter:description" content="免费开源的 macOS 电脑操作：对胶囊说一句，它用自己的指针在你的应用里完成，不抢鼠标。支持 Gemini Live、OpenAI Realtime 和本地模型，也是 Claude Code、Codex、Cursor 可用的 MCP 服务。">
+<meta name="twitter:image" content="https://caoxing9.github.io/openskydive/og.png">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "OpenSkydive", "description": "开源、以语音为先的 macOS 电脑操作应用，也是供 AI Agent 使用的 MCP 服务；不抢鼠标。", "url": "https://caoxing9.github.io/openskydive/zh/", "applicationCategory": "UtilitiesApplication", "operatingSystem": "macOS 14 or later", "softwareVersion": "0.3.0", "license": "https://opensource.org/licenses/MIT", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}, "downloadUrl": "https://github.com/caoxing9/openskydive/releases/latest", "codeRepository": "https://github.com/caoxing9/openskydive", "screenshot": "https://caoxing9.github.io/openskydive/og.png", "image": "https://caoxing9.github.io/openskydive/icon.png", "inLanguage": "zh-CN", "keywords": "computer use, macOS, voice assistant, MCP server, AI agent, Skydive alternative, Claude Code, Codex, Gemini Live, OpenAI Realtime"}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "OpenSkydive 是什么？", "acceptedAnswer": {"@type": "Answer", "text": "OpenSkydive 是一个免费开源（MIT）的 macOS 电脑操作应用。在屏幕顶部的小胶囊里说一句或打一句，它用自己的指针在你的应用里完成。它同时是一个 MCP 服务，Claude Code、Codex、Cursor 等 AI Agent 都能用它来看和操作你的 Mac。整个程序是一个原生 Swift 可执行文件。"}}, {"@type": "Question", "name": "它和 OpenAI 的 Skydive 有什么区别？", "acceptedAnswer": {"@type": "Answer", "text": "OpenSkydive 是开源的，模型由你选：Gemini Live、OpenAI Realtime，或者通过 Ollama、LM Studio 跑本地模型。它还是一个 MCP 服务，任何 Agent 都能调用，而不是某一个聊天应用里的功能。"}}, {"@type": "Question", "name": "它会抢我的鼠标吗？", "acceptedAnswer": {"@type": "Answer", "text": "不会。点击通过 macOS 辅助功能 API 直接按下控件，或者直接投递给应用窗口，屏幕上用它自己的指针显示正在操作哪里。只有程序坞、菜单栏和展开的菜单会借一下真鼠标，用完立刻放回。按 Esc 它会在下一步停下。"}}, {"@type": "Question", "name": "免费吗？需要什么模型？", "acceptedAnswer": {"@type": "Answer", "text": "免费，MIT 许可，不需要注册账号。实时语音用你自己的 Gemini 或 OpenAI API key；也可以完全在本机运行，用本地模型加苹果自带的语音识别。"}}, {"@type": "Question", "name": "怎么在 Claude Code、Codex 或 Cursor 里用？", "acceptedAnswer": {"@type": "Answer", "text": "用 make install 装好命令行服务，然后把它加成 MCP 服务，比如：claude mcp add openskydive -- ~/.local/bin/openskydive。Agent 就能用 observe、act、click、type、scroll、open 等工具。"}}, {"@type": "Question", "name": "我的屏幕内容会传到哪里？", "acceptedAnswer": {"@type": "Answer", "text": "只会在会话进行时发给你选的模型服务商。用本地模型时，什么都不会离开你的 Mac。OpenSkydive 自己没有服务器，也不收集任何遥测数据。"}}, {"@type": "Question", "name": "运行需要什么？", "acceptedAnswer": {"@type": "Answer", "text": "macOS 14 及以上，并授予辅助功能、屏幕录制和麦克风权限。按 ⌃⌥Space 唤出胶囊。"}}]}</script>
+<style>
+  :root {
+    --night: #090c1f; --night2: #121838; --ink: #e9ecff; --dim: #9aa3c7;
+    --pink: #ff4fc8; --rose: #ff6fae; --cyan: #38e1ff;
+    --neon: linear-gradient(135deg, var(--pink), var(--rose) 50%, var(--cyan));
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: radial-gradient(120% 80% at 50% 0%, var(--night2), var(--night) 60%, #04050d); color: var(--ink);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif; }
+  a { color: var(--cyan); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: .2px; }
+  .brand img { width: 30px; height: 30px; border-radius: 7px; }
+  .nav { display: flex; gap: 18px; align-items: center; font-size: 14px; color: var(--dim); }
+  .nav a { color: var(--dim); }
+  .lang { border: 1px solid #2b3466; background: transparent; color: var(--ink); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+  .hero { text-align: center; padding: 40px 0 28px; }
+  .hero h1 { font-size: clamp(34px, 5vw, 56px); line-height: 1.1; margin: 0 0 14px; letter-spacing: -.5px; }
+  .hero h1 .glow { background: var(--neon); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { color: var(--dim); font-size: 18px; max-width: 680px; margin: 0 auto 26px; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { padding: 11px 20px; border-radius: 999px; font-weight: 600; font-size: 15px; }
+  .btn.primary { background: var(--neon); color: #10122a; }
+  .btn.ghost { border: 1px solid #2b3466; color: var(--ink); }
+  .btn:hover { text-decoration: none; filter: brightness(1.08); }
+
+  /* The demo: a desktop with a chat app, the capsule, the agent's pointer. */
+  .stage { position: relative; margin: 34px auto 10px; aspect-ratio: 16 / 10; max-width: 1000px; border-radius: 18px; overflow: hidden;
+    background: radial-gradient(90% 90% at 70% 20%, #3b4a8a, #1d2550 45%, #0b1030); box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px #262f5c; user-select: none; }
+  .menubar { position: absolute; inset: 0 0 auto 0; height: 3.2%; min-height: 18px; background: rgba(10,12,30,.45); backdrop-filter: blur(10px); }
+  .app { position: absolute; left: 9%; top: 15%; width: 82%; height: 76%; border-radius: 12px; background: #f6f7fb; color: #1d2133;
+    box-shadow: 0 20px 50px rgba(0,0,0,.45); display: grid; grid-template-columns: 30% 70%; overflow: hidden; font-size: clamp(9px, 1.25vw, 14px); }
+  .side { background: #eceef6; border-right: 1px solid #dde0ec; padding: 4.5% 4%; }
+  .dots { display: flex; gap: 6px; margin-bottom: 9%; } .dots i { width: 10px; height: 10px; border-radius: 50%; background: #ff5f57; }
+  .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
+  .search { background: #fff; border: 1px solid #d6d9e6; border-radius: 8px; padding: 5% 6%; color: #8b90a8; margin-bottom: 7%; transition: box-shadow .2s; }
+  .search.on { box-shadow: 0 0 0 2px #7aa7ff; color: #1d2133; }
+  .chat { display: flex; align-items: center; gap: 8px; padding: 5% 4%; border-radius: 8px; }
+  .chat.sel { background: #dfe4ff; }
+  .chat b { display: block; font-weight: 600; } .chat span { color: #7d8297; font-size: .9em; }
+  .av { width: 2.3em; height: 2.3em; border-radius: 50%; flex: none; background: linear-gradient(135deg, #ffb36b, #ff6fae); }
+  .av.b { background: linear-gradient(135deg, #6bd1ff, #7a6bff); } .av.c { background: linear-gradient(135deg, #7be0a6, #2fb6a0); }
+  .main { display: flex; flex-direction: column; }
+  .title { padding: 3.2% 4%; border-bottom: 1px solid #e3e5ee; font-weight: 600; min-height: 3.2em; }
+  .msgs { flex: 1; padding: 4%; display: flex; flex-direction: column; gap: 10px; justify-content: flex-end; }
+  .msg { align-self: flex-start; background: #fff; border: 1px solid #e3e5ee; padding: 7px 12px; border-radius: 14px; max-width: 70%; }
+  .msg.me { align-self: flex-end; background: #4f7cff; border-color: #4f7cff; color: #fff; animation: pop .25s ease-out; }
+  .compose { margin: 0 4% 4%; background: #fff; border: 1px solid #d6d9e6; border-radius: 10px; padding: 2.6% 3%; color: #8b90a8; min-height: 2.6em; }
+  .compose.on { box-shadow: 0 0 0 2px #7aa7ff; color: #1d2133; }
+  @keyframes pop { from { transform: scale(.9); opacity: 0; } }
+
+  .capsule { position: absolute; left: 50%; top: 5.5%; transform: translateX(-50%); width: 40%; min-width: 220px; height: 7%; min-height: 30px;
+    border-radius: 999px; background: rgba(255,255,255,.72); backdrop-filter: blur(18px) saturate(1.6); box-shadow: 0 8px 26px rgba(0,0,0,.28), inset 0 0 0 1px rgba(255,255,255,.7);
+    display: flex; align-items: center; padding: 0 1.4%; color: #1d2133; font-size: clamp(10px, 1.3vw, 15px); font-weight: 500; z-index: 5; }
+  .capsule .text { flex: 1; padding-left: 4%; white-space: nowrap; overflow: hidden; }
+  .capsule .text.ph { color: #8b90a8; }
+  .capsule .mic { width: 1.4em; height: 1.4em; opacity: .6; }
+  .capsule .stop { width: 1.9em; height: 1.9em; border-radius: 50%; background: #000; margin-left: .6em; display: none; place-items: center; }
+  .capsule .stop i { width: .6em; height: .6em; background: #fff; border-radius: 2px; }
+  .capsule.busy .stop { display: grid; }
+  .caret { display: inline-block; width: 1.5px; height: 1em; background: #3d6bff; vertical-align: -2px; animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .status { position: absolute; left: 50%; top: 14%; transform: translate(-50%, -4px); opacity: 0; transition: opacity .2s, transform .2s;
+    display: flex; align-items: center; gap: .5em; padding: .32em .9em .32em .35em; border-radius: 999px; background: rgba(255,255,255,.66);
+    backdrop-filter: blur(16px) saturate(1.5); box-shadow: 0 4px 16px rgba(0,0,0,.2), inset 0 0 0 1px rgba(255,255,255,.7); color: #1d2133;
+    font-size: clamp(9px, 1.1vw, 13px); font-weight: 600; z-index: 5; white-space: nowrap; }
+  .status.on { opacity: 1; transform: translate(-50%, 0); }
+  .mark { width: 1.9em; height: 1.9em; }
+  .mark .rings { transform-origin: 50% 50%; animation: spin 2.4s linear infinite reverse; }
+  .mark .star { transform-origin: 50% 50%; animation: spin 3.2s linear infinite; stroke-dasharray: 200; animation: spin 3.2s linear infinite, draw 1.8s ease-in-out infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes draw { 0% { stroke-dashoffset: 200; } 55%, 85% { stroke-dashoffset: 0; } 100% { stroke-dashoffset: -200; } }
+
+  .replies { position: absolute; left: 30%; top: 21%; display: flex; flex-direction: column; gap: 8px; z-index: 5; }
+  .reply { background: #fff; color: #111; padding: .5em 1em; border-radius: 999px; box-shadow: 0 6px 18px rgba(0,0,0,.18); font-size: clamp(10px, 1.3vw, 15px); animation: pop .25s ease-out; }
+
+  .pointer { position: absolute; width: 2.4%; min-width: 16px; left: 50%; top: 18%; opacity: 0; transition: left .65s cubic-bezier(.45,0,.25,1), top .65s cubic-bezier(.45,0,.25,1), opacity .25s; z-index: 6;
+    filter: drop-shadow(0 0 5px rgba(255,79,200,.75)); }
+  .pointer.on { opacity: 1; }
+  .pointer svg { display: block; width: 100%; transform-origin: 0 0; }
+  .pointer.press svg { animation: press .3s ease-out; }
+  @keyframes press { 30% { transform: scale(.78); } }
+  .ripple { position: absolute; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; border: 2px solid var(--pink); background: rgba(255,79,200,.18);
+    animation: ripple .5s ease-out forwards; z-index: 5; pointer-events: none; }
+  @keyframes ripple { from { transform: scale(.3); opacity: 1; } to { transform: scale(1.6); opacity: 0; } }
+
+  .yours { position: absolute; right: 2.5%; bottom: 3%; display: flex; align-items: center; gap: 6px; color: #dfe3ff; font-size: clamp(9px, 1vw, 12px); z-index: 6; }
+  .yours svg { width: 15px; }
+  .replay { position: absolute; right: 2%; top: 5.5%; z-index: 7; border: 0; border-radius: 999px; padding: 5px 12px; background: rgba(255,255,255,.14); color: #fff; font: inherit; font-size: 12px; cursor: pointer; }
+  .caption { text-align: center; color: var(--dim); font-size: 14px; margin: 6px 0 0; }
+
+  section { padding: 56px 0 8px; }
+  h2 { font-size: 28px; margin: 0 0 22px; letter-spacing: -.3px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 16px; }
+  .card { background: rgba(255,255,255,.04); border: 1px solid #222a55; border-radius: 16px; padding: 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 17px; }
+  .card p { margin: 0; color: var(--dim); font-size: 15px; }
+  .card .k { font-size: 22px; margin-bottom: 8px; background: var(--neon); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 800; }
+  ol.steps { color: var(--dim); padding-left: 20px; } ol.steps b { color: var(--ink); }
+  pre { background: #070a1a; border: 1px solid #222a55; border-radius: 12px; padding: 16px; overflow: auto; font: 13.5px/1.55 ui-monospace, "SF Mono", Menlo, monospace; color: #dfe3ff; }
+  footer { color: var(--dim); font-size: 14px; padding: 40px 0 60px; text-align: center; }
+  .qa { border-top: 1px solid rgba(255,255,255,.08); padding: 14px 0; }
+  .qa summary { cursor: pointer; font-weight: 600; list-style: none; }
+  .qa summary::-webkit-details-marker { display: none; }
+  .qa summary::before { content: "+"; display: inline-block; width: 1.2em; color: var(--pink); }
+  .qa[open] summary::before { content: "−"; }
+  .qa p { color: var(--dim); margin: 8px 0 0 1.2em; }
+  .zh [data-en], .en [data-zh] { display: none !important; }
+  html.shot * { transition: none !important; }
+</style>
+</head>
+<body class="zh">
+<div class="wrap">
+  <header>
+    <div class="brand"><img src="../icon.png" alt="">OpenSkydive</div>
+    <nav class="nav">
+      <a href="#how"><span data-en>How it works</span><span data-zh>原理</span></a>
+      <a href="#agents"><span data-en>For agents</span><span data-zh>给 Agent 用</span></a>
+      <a href="#faq"><span data-en>FAQ</span><span data-zh>常见问题</span></a>
+      <a href="#install"><span data-en>Install</span><span data-zh>安装</span></a>
+      <a href="https://github.com/caoxing9/openskydive">GitHub</a>
+      <button class="lang" id="lang">中文</button>
+    </nav>
+  </header>
+
+  <div class="hero">
+    <h1><span data-en>Let an agent use your Mac —<br><span class="glow">without taking your mouse.</span></span><span data-zh>让 Agent 操作你的 Mac，<br><span class="glow">而不抢你的鼠标。</span></span></h1>
+    <p><span data-en>Open-source, voice-first computer use for macOS. Say or type what you want in a small capsule; a pointer of its own does it in your apps while you keep working. Every agent can use it too, through MCP.</span><span data-zh>开源、以语音为先的 macOS 电脑操作。在屏幕顶部的小胶囊里说一句或打一句，它用自己的指针在你的应用里完成，你照常干你的活。任何 Agent 也都能通过 MCP 用上它。</span></p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/caoxing9/openskydive/releases/latest"><span data-en>Download for macOS</span><span data-zh>下载 macOS 版</span></a>
+      <a class="btn ghost" href="https://github.com/caoxing9/openskydive"><span data-en>Star on GitHub</span><span data-zh>在 GitHub 上 Star</span></a>
+    </div>
+  </div>
+
+  <div class="stage" id="stage" aria-label="Demo">
+    <div class="menubar"></div>
+    <div class="app">
+      <div class="side">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <div class="search" id="search"><span data-en>Search</span><span data-zh>搜索</span></div>
+        <div class="chat" id="c-alice"><div class="av"></div><div><b>Alice</b><span data-en>See you at 3</span><span data-zh>三点见</span></div></div>
+        <div class="chat" id="c-boris"><div class="av b"></div><div><b>Boris</b><span data-en>The build is green</span><span data-zh>构建过了</span></div></div>
+        <div class="chat" id="c-team"><div class="av c"></div><div><b>Team</b><span data-en>Standup notes</span><span data-zh>站会记录</span></div></div>
+      </div>
+      <div class="main">
+        <div class="title" id="title">&nbsp;</div>
+        <div class="msgs" id="msgs"></div>
+        <div class="compose" id="compose"><span data-en>Message</span><span data-zh>发消息</span></div>
+      </div>
+    </div>
+
+    <div class="capsule" id="capsule">
+      <div class="text ph" id="typed"></div>
+      <svg class="mic" viewBox="0 0 24 24" fill="none" stroke="#1d2133" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      <div class="stop"><i></i></div>
+    </div>
+    <div class="status" id="status">
+      <svg class="mark" viewBox="0 0 32 32"><defs><linearGradient id="n" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4fc8"/><stop offset=".5" stop-color="#ff6fae"/><stop offset="1" stop-color="#38e1ff"/></linearGradient></defs>
+        <circle cx="16" cy="16" r="15" fill="#121838"/>
+        <g class="rings" fill="none" stroke="url(#n)" stroke-width="1.2"><circle cx="16" cy="16" r="13.4"/><circle cx="16" cy="16" r="11"/></g>
+        <path class="star" fill="none" stroke="url(#n)" stroke-width="1.2" stroke-linejoin="round" d=""/></svg>
+      <span id="statusText"></span>
+    </div>
+    <div class="replies" id="replies"></div>
+    <div class="pointer" id="pointer"><svg viewBox="0 0 17 26"><defs><linearGradient id="a" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff4fc8"/><stop offset=".55" stop-color="#ff6fae"/><stop offset="1" stop-color="#38e1ff"/></linearGradient></defs>
+      <path d="M1.5 1.5 L1.5 22.5 L6.3 17.9 L9.8 25.7 L13.2 24.2 L9.8 16.6 L16.3 16.6 Z" fill="url(#a)" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+    <div class="yours"><svg viewBox="0 0 17 26"><path d="M1.5 1.5 L1.5 22.5 L6.3 17.9 L9.8 25.7 L13.2 24.2 L9.8 16.6 L16.3 16.6 Z" fill="#000" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg><span data-en>your mouse — untouched</span><span data-zh>你的鼠标，没被动过</span></div>
+    <button class="replay" id="replay"><span data-en>↻ Replay</span><span data-zh>↻ 重播</span></button>
+  </div>
+  <p class="caption"><span data-en>A recreation in the browser of what OpenSkydive does on the desktop.</span><span data-zh>在浏览器里还原 OpenSkydive 在桌面上的样子。</span></p>
+
+  <section id="how">
+    <h2><span data-en>What it feels like</span><span data-zh>用起来是什么样</span></h2>
+    <div class="grid">
+      <div class="card"><div class="k">01</div><h3><span data-en>A capsule, not a window</span><span data-zh>一个胶囊，不是一个窗口</span></h3><p><span data-en>⌃⌥Space brings it up at the top of the screen you are on. Talk, or type. It follows you to your other display.</span><span data-zh>⌃⌥Space 在你当前屏幕顶部唤出。说话或打字都行，鼠标去另一块屏幕它也跟过去。</span></p></div>
+      <div class="card"><div class="k">02</div><h3><span data-en>A pointer of its own</span><span data-zh>它有自己的指针</span></h3><p><span data-en>Clicks press controls through Accessibility or go straight to the app's window. Your mouse stays where you left it.</span><span data-zh>点击通过辅助功能直接按下控件，或者直接发给应用窗口。你的鼠标留在原地。</span></p></div>
+      <div class="card"><div class="k">03</div><h3><span data-en>You can see what it does</span><span data-zh>它在做什么，你看得见</span></h3><p><span data-en>A status line names each step — “Opening Chat”, “Typing “hi””. Its arrow glides to every target and ripples on each click.</span><span data-zh>状态条写着每一步，比如“打开 聊天”“输入“你好””。箭头滑到每个目标，每次点击都有波纹。</span></p></div>
+      <div class="card"><div class="k">04</div><h3><span data-en>Esc takes it back</span><span data-zh>按 Esc 就收回</span></h3><p><span data-en>Press Esc and it stops at the next step and asks you. Messages, payments and deletions are confirmed first.</span><span data-zh>按 Esc，它在下一步停下来问你。发消息、付款、删除之前都会先确认。</span></p></div>
+    </div>
+    <h2 style="margin-top:44px"><span data-en>How a click reaches the app</span><span data-zh>一次点击是怎么送到应用的</span></h2>
+    <ol class="steps">
+      <li><b><span data-en>Press it</span><span data-zh>直接按</span></b> — <span data-en>the control (or a pressable parent) through the Accessibility API.</span><span data-zh>通过辅助功能 API 按下这个控件（或它能按的上层）。</span></li>
+      <li><b><span data-en>Focus it</span><span data-zh>给焦点</span></b> — <span data-en>text fields get the focus directly.</span><span data-zh>输入框直接拿到焦点。</span></li>
+      <li><b><span data-en>Send it to the window</span><span data-zh>发给窗口</span></b> — <span data-en>a click posted straight to the app that owns the window under the point.</span><span data-zh>把点击直接投递给该位置窗口所属的应用。</span></li>
+      <li><b><span data-en>Borrow the pointer</span><span data-zh>借一下鼠标</span></b> — <span data-en>only the Dock, the menu bar and open menus; it comes straight back.</span><span data-zh>只有程序坞、菜单栏和展开的菜单需要，用完立刻放回。</span></li>
+    </ol>
+  </section>
+
+  <section id="agents">
+    <h2><span data-en>Give any agent the same hands</span><span data-zh>给任何 Agent 同一双手</span></h2>
+    <p style="color:var(--dim)"><span data-en>OpenSkydive is also an MCP server: observe the screen as an outline with ids, then chain steps in one call. Built to give Aries computer use; works with Claude Code, Codex and others.</span><span data-zh>OpenSkydive 同时是一个 MCP 服务：先把屏幕读成带编号的大纲，再在一次调用里串起多步操作。它是为了给 Aries 加上操作电脑的能力而做的，也能用在 Claude Code、Codex 等 Agent 上。</span></p>
+<pre>claude mcp add openskydive -- ~/.local/bin/openskydive
+
+# observe → act, several steps per call
+act({ steps: [
+  { action: "open",  app: "Feishu" },
+  { action: "click", target: "Search" },
+  { action: "type",  text: "Boris", submit: true },
+  { action: "type",  text: "你好", submit: true } ] })</pre>
+  </section>
+
+  <section id="faq">
+    <h2><span data-en>Questions</span><span data-zh>常见问题</span></h2>
+      <details class="qa"><summary><span data-en>What is OpenSkydive?</span><span data-zh>OpenSkydive 是什么？</span></summary><p><span data-en>OpenSkydive is a free, open-source (MIT) macOS app for computer use. You say or type what you want in a small capsule at the top of the screen, and it does it in your apps with a pointer of its own. It is also an MCP server, so AI agents such as Claude Code, Codex and Cursor can see and operate your Mac. It is one native Swift binary.</span><span data-zh>OpenSkydive 是一个免费开源（MIT）的 macOS 电脑操作应用。在屏幕顶部的小胶囊里说一句或打一句，它用自己的指针在你的应用里完成。它同时是一个 MCP 服务，Claude Code、Codex、Cursor 等 AI Agent 都能用它来看和操作你的 Mac。整个程序是一个原生 Swift 可执行文件。</span></p></details>
+      <details class="qa"><summary><span data-en>How is it different from OpenAI's Skydive?</span><span data-zh>它和 OpenAI 的 Skydive 有什么区别？</span></summary><p><span data-en>OpenSkydive is open source and works with the model you choose: Gemini Live, OpenAI Realtime, or a local model through Ollama or LM Studio. It is also an MCP server that any agent can use, not a feature of one chat app.</span><span data-zh>OpenSkydive 是开源的，模型由你选：Gemini Live、OpenAI Realtime，或者通过 Ollama、LM Studio 跑本地模型。它还是一个 MCP 服务，任何 Agent 都能调用，而不是某一个聊天应用里的功能。</span></p></details>
+      <details class="qa"><summary><span data-en>Does it take over my mouse?</span><span data-zh>它会抢我的鼠标吗？</span></summary><p><span data-en>No. Clicks press controls through the macOS Accessibility API or are posted straight to the app's window, and a pointer of its own shows where it acts. Only the Dock, the menu bar and open menus borrow the real pointer, for an instant. Press Esc to stop it at the next step.</span><span data-zh>不会。点击通过 macOS 辅助功能 API 直接按下控件，或者直接投递给应用窗口，屏幕上用它自己的指针显示正在操作哪里。只有程序坞、菜单栏和展开的菜单会借一下真鼠标，用完立刻放回。按 Esc 它会在下一步停下。</span></p></details>
+      <details class="qa"><summary><span data-en>Is it free? Which models does it need?</span><span data-zh>免费吗？需要什么模型？</span></summary><p><span data-en>It is free and MIT licensed, with no account. Bring your own Gemini or OpenAI API key for live voice, or run fully on your Mac with a local model and Apple's speech recognition.</span><span data-zh>免费，MIT 许可，不需要注册账号。实时语音用你自己的 Gemini 或 OpenAI API key；也可以完全在本机运行，用本地模型加苹果自带的语音识别。</span></p></details>
+      <details class="qa"><summary><span data-en>How do I use it from Claude Code, Codex or Cursor?</span><span data-zh>怎么在 Claude Code、Codex 或 Cursor 里用？</span></summary><p><span data-en>Install the command-line server with make install, then add it as an MCP server, for example: claude mcp add openskydive -- ~/.local/bin/openskydive. Agents get tools such as observe, act, click, type, scroll and open.</span><span data-zh>用 make install 装好命令行服务，然后把它加成 MCP 服务，比如：claude mcp add openskydive -- ~/.local/bin/openskydive。Agent 就能用 observe、act、click、type、scroll、open 等工具。</span></p></details>
+      <details class="qa"><summary><span data-en>Where does my screen go?</span><span data-zh>我的屏幕内容会传到哪里？</span></summary><p><span data-en>Only to the model provider you pick, and only while a session runs. With a local model nothing leaves your Mac. OpenSkydive has no server and no telemetry of its own.</span><span data-zh>只会在会话进行时发给你选的模型服务商。用本地模型时，什么都不会离开你的 Mac。OpenSkydive 自己没有服务器，也不收集任何遥测数据。</span></p></details>
+      <details class="qa"><summary><span data-en>What does it need to run?</span><span data-zh>运行需要什么？</span></summary><p><span data-en>macOS 14 or later, with the Accessibility, Screen Recording and Microphone permissions. Press ⌃⌥Space to bring up the capsule.</span><span data-zh>macOS 14 及以上，并授予辅助功能、屏幕录制和麦克风权限。按 ⌃⌥Space 唤出胶囊。</span></p></details>
+  </section>
+
+  <section id="install">
+    <h2><span data-en>Install</span><span data-zh>安装</span></h2>
+<pre>git clone https://github.com/caoxing9/openskydive && cd openskydive
+make install-app   # ~/Applications/OpenSkydive.app
+make install       # ~/.local/bin/openskydive (MCP server)</pre>
+    <p style="color:var(--dim)"><span data-en>macOS 14+. Open the app, allow Accessibility and Screen Recording, paste a Gemini or OpenAI key (or pick the local model). Then press ⌃⌥Space.</span><span data-zh>需要 macOS 14 及以上。打开应用，允许辅助功能和屏幕录制，填入 Gemini 或 OpenAI 的 key（或选本地模型），然后按 ⌃⌥Space。</span></p>
+  </section>
+
+  <footer>MIT · <a href="https://github.com/caoxing9/openskydive">github.com/caoxing9/openskydive</a></footer>
+</div>
+
+<script>
+  // The {8/3} star: from the top, every third of eight points, in one stroke.
+  const pts = [...Array(9)].map((_, i) => { const a = (-90 + ((i * 3) % 8) * 45) * Math.PI / 180; return [16 + Math.cos(a) * 9.6, 16 + Math.sin(a) * 9.6]; });
+  document.querySelector('.mark .star').setAttribute('d', 'M' + pts.map(p => p.map(v => v.toFixed(2)).join(',')).join(' L'));
+
+  // Each page has its language (/ English, /zh/ Chinese); #zh or #en overrides it, for screenshots.
+  let lang = location.hash.includes('zh') ? 'zh' : location.hash.includes('en') ? 'en' : document.documentElement.lang.startsWith('zh') ? 'zh' : 'en';
+  if (location.hash.startsWith('#shot')) document.documentElement.classList.add('shot');
+  const setLang = l => { lang = l; document.body.className = l; document.documentElement.lang = l === 'zh' ? 'zh-CN' : 'en'; document.getElementById('lang').textContent = l === 'zh' ? 'English' : '中文'; };
+  setLang(lang);
+  document.getElementById('lang').onclick = () => { location.href = lang === 'zh' ? '../' : 'zh/'; };
+
+  const $ = id => document.getElementById(id);
+  const stage = $('stage'), pointer = $('pointer');
+  const t = (en, zh) => lang === 'zh' ? zh : en;
+  let token = 0;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function at(el, dx = .5, dy = .5) {
+    const s = stage.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return [(r.left - s.left + r.width * dx) / s.width * 100, (r.top - s.top + r.height * dy) / s.height * 100];
+  }
+  async function glide(el, dx, dy) {
+    const [x, y] = at(el, dx, dy);
+    pointer.classList.add('on');
+    pointer.style.left = x + '%'; pointer.style.top = y + '%';
+    await sleep(700);
+  }
+  function ripple() {
+    const r = document.createElement('div'); r.className = 'ripple';
+    r.style.left = pointer.style.left; r.style.top = pointer.style.top; stage.appendChild(r);
+    pointer.classList.remove('press'); void pointer.offsetWidth; pointer.classList.add('press');
+    setTimeout(() => r.remove(), 600);
+  }
+  function status(text) { $('status').classList.toggle('on', !!text); if (text) $('statusText').textContent = text; }
+  async function typeInto(el, text, me) {
+    el.innerHTML = ''; el.classList.add('on');
+    for (const ch of text) { if (me !== token) return; el.textContent += ch; await sleep(70); }
+  }
+
+  async function run() {
+    const me = ++token;
+    const ok = () => me === token;
+    // Reset.
+    $('typed').className = 'text ph'; $('typed').innerHTML = t('Control computer', '控制电脑');
+    $('capsule').classList.remove('busy'); status(null); $('replies').innerHTML = '';
+    pointer.classList.remove('on'); pointer.style.left = '50%'; pointer.style.top = '18%';
+    $('search').className = 'search'; $('search').innerHTML = t('Search', '搜索');
+    $('compose').className = 'compose'; $('compose').innerHTML = t('Message', '发消息');
+    $('msgs').innerHTML = ''; $('title').innerHTML = '&nbsp;';
+    document.querySelectorAll('.chat').forEach(c => c.classList.remove('sel'));
+    await sleep(900); if (!ok()) return;
+
+    // The person asks.
+    const ask = t('Message Boris “hi” in Chat', '在聊天里给 Boris 发“你好”');
+    $('typed').className = 'text'; $('typed').textContent = '';
+    for (const ch of ask) { if (!ok()) return; $('typed').textContent += ch; await sleep(55); }
+    $('typed').insertAdjacentHTML('beforeend', '<span class="caret"></span>');
+    await sleep(500); if (!ok()) return;
+    $('typed').className = 'text ph'; $('typed').innerHTML = t('Control computer', '控制电脑');
+    status(t('Thinking…', '思考中…')); await sleep(1200); if (!ok()) return;
+
+    // It works, one step at a time.
+    $('capsule').classList.add('busy');
+    status(t('Opening Chat', '打开 聊天')); await sleep(800); if (!ok()) return;
+    status(t('Clicking Search', '点击 搜索')); await glide($('search'), .3, .5); if (!ok()) return; ripple(); $('search').classList.add('on'); $('search').textContent = '';
+    status(t('Typing “Boris”', '输入“Boris”')); await typeInto($('search'), 'Boris', me); await sleep(300); if (!ok()) return;
+    status(t('Clicking Boris', '点击 Boris')); await glide($('c-boris'), .4, .5); if (!ok()) return; ripple();
+    $('c-boris').classList.add('sel'); $('title').textContent = 'Boris';
+    $('msgs').innerHTML = `<div class="msg">${t('The build is green', '构建过了')}</div>`;
+    $('search').className = 'search'; $('search').innerHTML = t('Search', '搜索');
+    await sleep(350); if (!ok()) return;
+    status(t('Clicking Message', '点击 发消息')); await glide($('compose'), .25, .5); if (!ok()) return; ripple();
+    status(t('Typing “hi”', '输入“你好”')); await typeInto($('compose'), t('hi', '你好'), me); await sleep(300); if (!ok()) return;
+    status(t('Pressing return', '按 return')); await sleep(500); if (!ok()) return;
+    $('msgs').insertAdjacentHTML('beforeend', `<div class="msg me">${t('hi', '你好')}</div>`);
+    $('compose').className = 'compose'; $('compose').innerHTML = t('Message', '发消息');
+    await sleep(500); if (!ok()) return;
+
+    // Done: the reply, the status line goes.
+    $('capsule').classList.remove('busy'); status(null);
+    $('replies').innerHTML = `<div class="reply">${t('Sent.', '发好了。')}</div>`;
+    await sleep(2600); if (!ok()) return;
+    pointer.classList.remove('on');
+    await sleep(2200); if (ok()) run();
+  }
+  $('replay').onclick = run;
+  // Start when it comes into view (and right away for screenshots).
+  if (location.hash.startsWith('#shot')) run();
+  else new IntersectionObserver((e, o) => { if (e[0].isIntersecting) { o.disconnect(); run(); } }, { threshold: .4 }).observe(stage);
+</script>
+</body>
+</html>

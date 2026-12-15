@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://caoxing9.github.io/openskydive/sitemap.xml
