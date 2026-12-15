@@ -11,6 +11,8 @@ struct Resolved {
 }
 
 final class Toolbox {
+    /// The app the last outline was read from.
+    var seenApp: pid_t = 0
     static let instructions = """
         openskydive lets you see and drive this Mac. It is fast when you let it do several things per call:
         1. `observe` once to get the front app's controls as an outline with ids (e12) and frames.
@@ -195,6 +197,7 @@ final class Toolbox {
 
     func outline(scope: Outline.Scope, maxNodes: Int) -> String {
         guard let running = AX.frontmost else { return "No app is in front." }
+        seenApp = running.processIdentifier
         let app = AX.application(running.processIdentifier)
         let focused = AX.focusedElement(app)
         Registry.reset()
@@ -541,6 +544,18 @@ final class Toolbox {
 
     // MARK: Targets
 
+    /// Coordinates only mean something for the app they were read from: a
+    /// click at "53,120" meant for Feishu must not land in whatever app
+    /// came to the front since.
+    private func checkCoordinates() throws {
+        guard let front = AX.frontmost else { return }
+        if seenApp != front.processIdentifier {
+            throw ToolError(
+                "\(front.localizedName ?? "Another app") is in front now and you haven't looked at it: observe (with a screenshot if needed) before aiming at coordinates."
+            )
+        }
+    }
+
     func resolve(_ raw: Any?) throws -> Resolved {
         guard let raw else { throw ToolError("A target is needed.") }
         if let s = raw as? String {
@@ -550,6 +565,7 @@ final class Toolbox {
             }
             let numbers = trimmed.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) }
             if numbers.count == 2, let x = numbers[0], let y = numbers[1] {
+                try checkCoordinates()
                 return at(x, y)
             }
             let (text, kind) = Toolbox.splitKind(trimmed)
@@ -557,7 +573,10 @@ final class Toolbox {
         }
         if let o = raw as? JSON {
             if let id = o["id"] as? String { return try byId(id) }
-            if let x = double(o["x"]), let y = double(o["y"]) { return at(x, y) }
+            if let x = double(o["x"]), let y = double(o["y"]) {
+                try checkCoordinates()
+                return at(x, y)
+            }
             if let text = o["text"] as? String { return try byText(text, kind: o["role"] as? String) }
         }
         throw ToolError(
