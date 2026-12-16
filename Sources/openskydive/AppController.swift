@@ -329,14 +329,19 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
     }
 
     /// Pieces of speech settled but not yet sent. A pause inside a sentence
-    /// splits it, so a piece waits a moment for the next to join it.
+    /// splits it, so a piece waits a moment for the next to join it (a
+    /// debounce) — but never longer than `spokenLimit` from the first piece,
+    /// so talking on without a real pause still gets sent along the way.
     private var spoken = ""
+    private var spokenSince: Date?
     private var spokenFlush: DispatchWorkItem?
     private static let spokenGrace = 0.9
+    private static let spokenLimit = 4.0
 
     /// The words that fill the field and go to the model as they are said.
     private func wire(_ running: Dictating) {
         spoken = ""
+        spokenSince = nil
         spokenFlush?.cancel()
         running.onText = { [weak self] text in
             guard let self, self.dictation === running else { return }
@@ -345,6 +350,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         }
         running.onSegment = { [weak self] piece in
             guard let self, self.dictation === running else { return }
+            if self.spoken.isEmpty { self.spokenSince = Date() }
             self.spoken = AppController.join(self.spoken, piece)
             self.hud.dictated(self.spoken)
             self.keepAwake(running)
@@ -354,7 +360,8 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
                 self.flushSpoken(adding: "")
             }
             self.spokenFlush = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + AppController.spokenGrace, execute: work)
+            let left = AppController.spokenLimit - Date().timeIntervalSince(self.spokenSince ?? Date())
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, min(AppController.spokenGrace, left)), execute: work)
         }
     }
 
@@ -364,6 +371,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         spokenFlush = nil
         let text = AppController.join(spoken, extra)
         spoken = ""
+        spokenSince = nil
         // Nothing but a full stop or two: nothing was said.
         let words = text.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
         warn("[dictated] \(text)")
