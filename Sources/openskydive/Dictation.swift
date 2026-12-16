@@ -9,6 +9,7 @@ import Speech
 final class Dictation: @unchecked Sendable {
     /// The words so far: what is settled plus the guess still changing.
     var onText: ((String) -> Void)?
+    var onSegment: ((String) -> Void)?
     var onError: ((String) -> Void)?
 
     private let engine = AVAudioEngine()
@@ -65,16 +66,22 @@ final class Dictation: @unchecked Sendable {
                 for try await result in transcriber.results {
                     guard let self else { return }
                     let words = String(result.text.characters)
+                    let streaming = self.onSegment != nil
+                    let isFinal = result.isFinal
                     self.lock.withLock {
-                        if result.isFinal {
-                            self.settled += words
+                        if isFinal {
+                            // Streaming: the settled words go out below, not into the pile.
+                            if !streaming { self.settled += words }
                             self.volatile = ""
                         } else {
                             self.volatile = words
                         }
                     }
                     let now = self.text
-                    DispatchQueue.main.async { self.onText?(now) }
+                    DispatchQueue.main.async {
+                        if streaming, isFinal, !words.isEmpty { self.onSegment?(words) }
+                        self.onText?(now)
+                    }
                 }
             } catch is CancellationError {
             } catch {

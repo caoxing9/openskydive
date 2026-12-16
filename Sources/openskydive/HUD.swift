@@ -424,7 +424,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         mic.image = NSImage(systemSymbolName: on ? "mic.fill" : "mic.slash", accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 15, weight: .regular))
         mic.contentTintColor = on ? .systemRed : .secondaryLabelColor
-        mic.toolTip = on ? L("Listening — click to send", "正在听 — 点击发送") : L("Click to talk", "点击说话")
+        mic.toolTip = on ? L("Listening — each pause sends; click to stop", "正在听 — 每停顿一次就发送；点击停止") : L("Click to talk", "点击说话")
         field.placeholderString = on ? L("Listening…", "正在听…") : L("Control computer", "控制电脑")
         relayout()
     }

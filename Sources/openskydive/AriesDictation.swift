@@ -4,7 +4,11 @@ import Foundation
 /// What the capsule's mic dictates with: Aries's own speech models when
 /// Aries runs on this Mac, else the Mac's (`Dictation`).
 protocol Dictating: AnyObject {
+    /// The words not yet handed out: the settled ones plus the guess still changing.
     var onText: ((String) -> Void)? { get set }
+    /// Set, each settled piece (the speaker paused) is handed out here once
+    /// and leaves `onText`, so the caller can act on it while the mic stays on.
+    var onSegment: ((String) -> Void)? { get set }
     var onError: ((String) -> Void)? { get set }
     var running: Bool { get }
     func start(locale: Locale, ready: @escaping (Error?) -> Void)
@@ -21,6 +25,7 @@ extension Dictation: Dictating {}
 /// so the end is all but there when the mic is clicked off.
 final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @unchecked Sendable {
     var onText: ((String) -> Void)?
+    var onSegment: ((String) -> Void)?
     var onError: ((String) -> Void)?
     private(set) var running = false
 
@@ -167,7 +172,8 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
             }
         }
         request("speech/finish", ["id": id]) { [weak self] reply in
-            answer((reply["text"] as? String) ?? self?.text ?? "")
+            // Streaming, what the service holds was already handed out piece by piece.
+            answer(self?.onSegment != nil ? (self?.text ?? "") : (reply["text"] as? String) ?? self?.text ?? "")
         }
         // The model's last piece is quick; don't wait long on a stuck service.
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in answer(self?.text ?? "") }
@@ -247,10 +253,14 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
         guard payload["id"] as? String == id else { return }
         switch type {
         case "speech/text":
+            let piece = payload["text"] as? String ?? ""
+            let streaming = onSegment != nil
             lock.withLock {
-                texts.append(payload["text"] as? String ?? "")
+                // Streaming: the piece goes out now rather than piling up.
+                if !streaming { texts.append(piece) }
                 partial = ""
             }
+            if streaming, !piece.isEmpty { DispatchQueue.main.async { self.onSegment?(piece) } }
         case "speech/partial":
             lock.withLock { partial = payload["text"] as? String ?? "" }
         case "speech/error":

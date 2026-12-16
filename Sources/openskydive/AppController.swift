@@ -267,8 +267,9 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         return nil
     }
 
-    /// The capsule's mic: first click listens, the words fill the field as
-    /// they are said, second click sends them. With nothing to dictate with
+    /// The capsule's mic: first click listens, and each stretch of speech is
+    /// sent as the speaker pauses, so the work starts while they talk on;
+    /// second click stops and sends what is left. With nothing to dictate with
     /// (no Aries, before macOS 26) the mic streams to the model instead.
     private func micClicked() {
         warn("mic clicked: session \(session != nil), dictating \(dictation != nil)")
@@ -279,11 +280,8 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             running.finish { [weak self] text in
                 guard let self, self.dictation === running else { return }
                 self.dictation = nil
-                warn("[dictated] \(text)")
-                // Nothing but a full stop or two: nothing was said.
-                let words = text.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
-                self.hud.dictated(words.isEmpty ? "" : text)
-                if !words.isEmpty { self.hud.send() }
+                // What was still waiting to be sent, then the last words.
+                self.flushSpoken(adding: text)
             }
             return
         }
@@ -294,10 +292,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         dictation = new
         session.hush()
         hud.listening(true)
-        new.onText = { [weak self] text in
-            guard self?.dictation === new else { return }
-            self?.hud.dictated(text)
-        }
+        wire(new)
         new.onError = { [weak self] message in
             warn("dictation: \(message)")
             guard let self, self.dictation === new else { return }
@@ -319,13 +314,76 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
                 return
             }
             warn("dictation on")
-            // Never left open: a minute in, it sends what it has.
-            let cap = DispatchWorkItem { [weak self] in
-                if self?.dictation === new { self?.micClicked() }
-            }
-            self.dictationCap = cap
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: cap)
+            self.keepAwake(new)
         }
+    }
+
+    /// Never left open: a minute with nothing said, the mic goes off.
+    private func keepAwake(_ running: Dictating) {
+        dictationCap?.cancel()
+        let cap = DispatchWorkItem { [weak self] in
+            if self?.dictation === running { self?.micClicked() }
+        }
+        dictationCap = cap
+        DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: cap)
+    }
+
+    /// Pieces of speech settled but not yet sent. A pause inside a sentence
+    /// splits it, so a piece waits a moment for the next to join it.
+    private var spoken = ""
+    private var spokenFlush: DispatchWorkItem?
+    private static let spokenGrace = 0.9
+
+    /// The words that fill the field and go to the model as they are said.
+    private func wire(_ running: Dictating) {
+        spoken = ""
+        spokenFlush?.cancel()
+        running.onText = { [weak self] text in
+            guard let self, self.dictation === running else { return }
+            self.hud.dictated(AppController.join(self.spoken, text))
+            if self.dictationCap != nil, !text.isEmpty { self.keepAwake(running) }
+        }
+        running.onSegment = { [weak self] piece in
+            guard let self, self.dictation === running else { return }
+            self.spoken = AppController.join(self.spoken, piece)
+            self.hud.dictated(self.spoken)
+            self.keepAwake(running)
+            self.spokenFlush?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.dictation === running else { return }
+                self.flushSpoken(adding: "")
+            }
+            self.spokenFlush = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + AppController.spokenGrace, execute: work)
+        }
+    }
+
+    /// Sends what has been said so far, plus `adding`, as one request.
+    private func flushSpoken(adding extra: String) {
+        spokenFlush?.cancel()
+        spokenFlush = nil
+        let text = AppController.join(spoken, extra)
+        spoken = ""
+        // Nothing but a full stop or two: nothing was said.
+        let words = text.trimmingCharacters(in: .punctuationCharacters.union(.whitespacesAndNewlines))
+        warn("[dictated] \(text)")
+        hud.dictated(words.isEmpty ? "" : text)
+        guard !words.isEmpty else { return }
+        // The model may still be talking over the last request: it stops.
+        session?.hush()
+        hud.send()
+    }
+
+    /// Two pieces of speech as one: a space only between Latin words.
+    private static func join(_ a: String, _ b: String) -> String {
+        let a = a.trimmingCharacters(in: .whitespacesAndNewlines)
+        let b = b.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !a.isEmpty else { return b }
+        guard !b.isEmpty else { return a }
+        if let last = a.last, let first = b.first, last.isASCII, first.isASCII, last.isLetter || last.isNumber, first.isLetter || first.isNumber {
+            return a + " " + b
+        }
+        return a + b
     }
 
     @available(macOS 26, *)
@@ -333,21 +391,25 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         let mac = Dictation()
         dictation = mac
         hud.listening(true)
-        mac.onText = { [weak self] text in
-            guard self?.dictation === mac else { return }
-            self?.hud.dictated(text)
-        }
+        wire(mac)
         mac.onError = { [weak self] message in self?.hud.add("error", message) }
         mac.start(locale: Settings.speechLocale) { [weak self] error in
-            guard let self, self.dictation === mac, let error else { return }
-            self.dictation = nil
-            self.hud.listening(false)
-            self.hud.add("error", L("Microphone: \(error.localizedDescription)", "麦克风出错：\(error.localizedDescription)"))
+            guard let self, self.dictation === mac else { return }
+            if let error {
+                self.dictation = nil
+                self.hud.listening(false)
+                self.hud.add("error", L("Microphone: \(error.localizedDescription)", "麦克风出错：\(error.localizedDescription)"))
+                return
+            }
+            self.keepAwake(mac)
         }
     }
 
     private func stopDictation() {
         dictationCap?.cancel()
+        dictationCap = nil
+        spokenFlush?.cancel()
+        spoken = ""
         dictation?.cancel()
         dictation = nil
         hud.listening(false)
