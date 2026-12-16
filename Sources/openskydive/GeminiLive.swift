@@ -18,6 +18,7 @@ final class GeminiLive: RealtimeProvider {
     private var ready = false
     private var closing = false
     private var resumeHandle: String?
+    private var resumeAttempts = 0
     private var setup: JSON = [:]
     private let lock = NSLock()
 
@@ -73,7 +74,11 @@ final class GeminiLive: RealtimeProvider {
         let socket = Socket()
         socket.onOpen = { [weak socket] in socket?.send(["setup": setup]) }
         socket.onMessage = { [weak self] in self?.handle($0) }
-        socket.onClose = { [weak self] reason in self?.closed(reason) }
+        socket.onClose = { [weak self, weak socket] reason in
+            // A connection we already replaced says nothing about the current one.
+            guard let self, let socket, self.isCurrent(socket) else { return }
+            self.closed(reason)
+        }
         lock.lock()
         self.socket = socket
         ready = false
@@ -81,18 +86,44 @@ final class GeminiLive: RealtimeProvider {
         socket.open(URLRequest(url: url))
     }
 
+    private func isCurrent(_ socket: Socket) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return self.socket === socket
+    }
+
     private func closed(_ reason: String?) {
         lock.lock()
         let wasClosing = closing
-        let canResume = resumeHandle != nil && ready
+        // Also covers a resume that itself failed before its setup finished
+        // (the server may still be counting the old connection, which ends
+        // with "1008: session is already connected to an existing client"):
+        // try again a few times before giving the session up.
+        let canResume = resumeHandle != nil && resumeAttempts < 5
+        if canResume { resumeAttempts += 1 }
+        let attempt = resumeAttempts
         lock.unlock()
         if wasClosing { return }
         // The connection ran out (about 10 minutes): carry on where it was.
         if canResume {
-            open()
+            reopen(after: attempt == 1 ? 0 : 0.5 * Double(attempt))
             return
         }
         onEvent?(.closed(reason))
+    }
+
+    private func reopen(after delay: TimeInterval) {
+        if delay <= 0 {
+            open()
+            return
+        }
+        DispatchQueue.global().asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            let stop = self.closing
+            self.lock.unlock()
+            if !stop { self.open() }
+        }
     }
 
     private func handle(_ message: JSON) {
@@ -100,6 +131,7 @@ final class GeminiLive: RealtimeProvider {
             lock.lock()
             let first = !ready && resumeHandle == nil
             ready = true
+            resumeAttempts = 0
             lock.unlock()
             if first { onEvent?(.ready) }
             return
@@ -119,7 +151,9 @@ final class GeminiLive: RealtimeProvider {
             if resumeHandle != nil {
                 old?.onClose = nil
                 old?.close()
-                open()
+                // Give the server a moment to let go of this connection:
+                // a second one on the same session is refused (1008).
+                reopen(after: 0.5)
             }
             return
         }
