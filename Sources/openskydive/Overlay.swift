@@ -40,7 +40,10 @@ final class Overlay {
     }
 
     private func build() {
-        for layer in layers { layer.panel.orderOut(nil) }
+        for layer in layers {
+            Overlay.stopOrb(on: layer.cursor)
+            layer.panel.orderOut(nil)
+        }
         layers = NSScreen.screens.map(make)
     }
 
@@ -141,7 +144,10 @@ final class Overlay {
         DispatchQueue.main.async { [self] in
             guard let (layer, p) = locate(point), let root = layer.panel.contentView?.layer else { return }
             let pointer = layer.cursor
-            for other in layers where other.panel !== layer.panel { other.cursor.opacity = 0 }
+            for other in layers where other.panel !== layer.panel {
+                other.cursor.opacity = 0
+                Overlay.stopOrb(on: other.cursor)
+            }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             if own, pointer.opacity == 0 || locate(from)?.0.panel !== layer.panel {
@@ -162,7 +168,7 @@ final class Overlay {
             }
             cursor = own ? NSPoint(x: layer.panel.frame.minX + p.x, y: layer.panel.frame.minY + p.y) : nil
             restartIdle()
-            if own { Overlay.show(arrow: true, on: pointer) }
+            if own { Overlay.show(arrow: true, on: pointer) } else { Overlay.stopOrb(on: pointer) }
             guard click else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
                 self.ripple(at: p, in: root, below: pointer)
@@ -238,7 +244,6 @@ final class Overlay {
             if i == 0 { star.move(to: q) } else { star.addLine(to: q) }
         }
         orb.addSublayer(neonStroke(star, width: 1.1, box: box, name: "star"))
-        cast(orb, thinking: false)
 
         root.addSublayer(arrow())
         root.opacity = 0
@@ -266,6 +271,26 @@ final class Overlay {
             shape.add(draw, forKey: "draw")
         } else {
             shape.removeAnimation(forKey: "draw")
+        }
+    }
+
+    /// Removes the orb's repeating animations when hidden/idle so CoreAnimation
+    /// does not composite invisible layers continuously.
+    static func stopCast(_ orb: CALayer) {
+        let parts = orb.sublayers ?? []
+        parts.first { $0.name == "rings" }?.removeAnimation(forKey: "turn")
+        let star = parts.first { $0.name == "star" }
+        star?.removeAnimation(forKey: "turn")
+        (star?.mask as? CAShapeLayer)?.removeAnimation(forKey: "draw")
+    }
+
+    static func isCasting(_ orb: CALayer) -> Bool {
+        orb.sublayers?.first(where: { $0.name == "rings" })?.animation(forKey: "turn") != nil
+    }
+
+    private static func stopOrb(on pointer: CALayer) {
+        if let orb = pointer.sublayers?.first(where: { $0.name == "orb" }) {
+            stopCast(orb)
         }
     }
 
@@ -317,7 +342,10 @@ final class Overlay {
         CATransaction.setAnimationDuration(0.15)
         for part in pointer.sublayers ?? [] {
             if part.name == "arrow" { part.opacity = arrow ? 1 : 0 }
-            if part.name == "orb" { part.opacity = arrow ? 0 : 1 }
+            if part.name == "orb" {
+                part.opacity = arrow ? 0 : 1
+                if arrow { stopCast(part) }
+            }
         }
         CATransaction.commit()
     }
@@ -353,33 +381,51 @@ final class Overlay {
                 // Done thinking: the orb goes at once, so it never sits on the replies.
                 for layer in layers {
                     let orb = layer.cursor.sublayers?.first { $0.name == "orb" }
-                    if let orb, orb.opacity > 0 {
+                    if let orb, orb.opacity > 0, layer.cursor.opacity > 0 {
                         CATransaction.begin()
                         CATransaction.setAnimationDuration(0.2)
+                        CATransaction.setCompletionBlock {
+                            if layer.cursor.opacity == 0 { Overlay.stopCast(orb) }
+                        }
                         layer.cursor.opacity = 0
                         CATransaction.commit()
                         cursor = nil
                         lock.lock()
                         last = nil
                         lock.unlock()
+                    } else if let orb {
+                        Overlay.stopCast(orb)
                     }
                 }
                 restartIdle()
-            }
-            for layer in layers {
-                if let orb = layer.cursor.sublayers?.first(where: { $0.name == "orb" }) {
-                    Overlay.cast(orb, thinking: on)
-                }
+                return
             }
             // Thinking has its place under the capsule, wherever the orb was.
-            guard on, cursor == nil || spot != nil else { return }
+            guard cursor == nil || spot != nil else {
+                for layer in layers {
+                    if let orb = layer.cursor.sublayers?.first(where: { $0.name == "orb" }) {
+                        if layer.cursor.opacity > 0 && orb.opacity > 0 {
+                            Overlay.cast(orb, thinking: true)
+                        } else {
+                            Overlay.stopCast(orb)
+                        }
+                    }
+                }
+                return
+            }
             let m = NSEvent.mouseLocation
             guard let primary = NSScreen.screens.first else { return }
             let at = spot ?? CGPoint(x: m.x + 28, y: primary.frame.maxY - m.y + 28)
             guard let (layer, p) = locate(at) else { return }
-            for other in layers where other.panel !== layer.panel { other.cursor.opacity = 0 }
+            for other in layers where other.panel !== layer.panel {
+                other.cursor.opacity = 0
+                Overlay.stopOrb(on: other.cursor)
+            }
             let shown = layer.cursor.opacity > 0
             Overlay.show(arrow: false, on: layer.cursor)
+            if let orb = layer.cursor.sublayers?.first(where: { $0.name == "orb" }) {
+                Overlay.cast(orb, thinking: true)
+            }
             CATransaction.begin()
             CATransaction.setDisableActions(!shown)
             CATransaction.setAnimationDuration(0.3)
@@ -403,7 +449,10 @@ final class Overlay {
         last = nil
         lock.unlock()
         DispatchQueue.main.async { [self] in
-            for layer in layers { layer.cursor.opacity = 0 }
+            for layer in layers {
+                layer.cursor.opacity = 0
+                Overlay.stopOrb(on: layer.cursor)
+            }
             cursor = nil
         }
     }
@@ -416,6 +465,11 @@ final class Overlay {
             guard let self, !self.busy else { return }
             CATransaction.begin()
             CATransaction.setAnimationDuration(0.5)
+            CATransaction.setCompletionBlock { [weak self] in
+                for layer in self?.layers ?? [] where layer.cursor.opacity == 0 {
+                    Overlay.stopOrb(on: layer.cursor)
+                }
+            }
             for layer in self.layers { layer.cursor.opacity = 0 }
             CATransaction.commit()
             self.cursor = nil

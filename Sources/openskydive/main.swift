@@ -16,19 +16,42 @@ func warn(_ message: String) {
 /// The menu bar app has no terminal: it also logs to
 /// ~/Library/Logs/OpenSkydive.log.
 enum AppLog {
-    static var enabled = false
+    private static let queue = DispatchQueue(label: "openskydive.log", qos: .utility)
+    private static let formatter = ISO8601DateFormatter()
+    private static let maxBytes: UInt64 = 2 * 1024 * 1024
     private static let url = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Logs/OpenSkydive.log")
+    private static let rotatedURL = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/OpenSkydive.log.1")
+    private static let flagLock = NSLock()
+    private static var _enabled = false
+
+    static var enabled: Bool {
+        get { flagLock.withLock { _enabled } }
+        set { flagLock.withLock { _enabled = newValue } }
+    }
 
     static func write(_ line: String) {
         guard enabled else { return }
-        let stamped = ISO8601DateFormatter().string(from: Date()) + " " + line
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile()
-            handle.write(Data(stamped.utf8))
-            try? handle.close()
-        } else {
-            try? Data(stamped.utf8).write(to: url)
+        let now = Date()
+        queue.async {
+            let stamped = formatter.string(from: now) + " " + line
+            let data = Data(stamped.utf8)
+            let fm = FileManager.default
+            if let attrs = try? fm.attributesOfItem(atPath: url.path),
+                let size = attrs[.size] as? UInt64, size >= maxBytes
+            {
+                try? fm.removeItem(at: rotatedURL)
+                try? fm.moveItem(at: url, to: rotatedURL)
+            }
+            if let handle = try? FileHandle(forWritingTo: url) {
+                handle.seekToEndOfFile()
+                handle.write(data)
+                try? handle.close()
+            } else {
+                try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? data.write(to: url)
+            }
         }
     }
 }

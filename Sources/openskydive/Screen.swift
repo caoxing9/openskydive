@@ -16,19 +16,23 @@ enum Screen {
 
     /// The display agents work on: the one holding the focused window
     /// (else the main one), chosen afresh at the start of every call.
-    private(set) static var displayID: CGDirectDisplayID = CGMainDisplayID()
+    private static var _displayID: CGDirectDisplayID = CGMainDisplayID()
+    private static let displayLock = NSLock()
+    static var displayID: CGDirectDisplayID { displayLock.withLock { _displayID } }
 
     static func refresh() {
-        displayID = CGMainDisplayID()
-        guard let pid = AX.frontmost?.processIdentifier,
+        var next = CGMainDisplayID()
+        if let pid = AX.frontmost?.processIdentifier,
             let window = AX.focusedWindow(AX.application(pid)), let frame = AX.frame(window)
-        else { return }
-        var id: CGDirectDisplayID = 0
-        var count: UInt32 = 0
-        let center = CGPoint(x: frame.midX, y: frame.midY)
-        if CGGetDisplaysWithPoint(center, 1, &id, &count) == .success, count > 0 {
-            displayID = id
+        {
+            var id: CGDirectDisplayID = 0
+            var count: UInt32 = 0
+            let center = CGPoint(x: frame.midX, y: frame.midY)
+            if CGGetDisplaysWithPoint(center, 1, &id, &count) == .success, count > 0 {
+                next = id
+            }
         }
+        displayLock.withLock { _displayID = next }
     }
 
     /// That display in global points (top-left origin, as AX and CGEvent use).
@@ -74,15 +78,15 @@ enum Screen {
 
     /// The main display, without our own overlay in it.
     private static func filter() throws -> SCContentFilter {
+        let wanted = displayID
         lock.lock()
         defer { lock.unlock() }
-        if let cached = cachedFilter, cached.display == displayID, Date().timeIntervalSince(cached.at) < 10 {
+        if let cached = cachedFilter, cached.display == wanted, Date().timeIntervalSince(cached.at) < 10 {
             return cached.filter
         }
         let content = try blocking {
             try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         }
-        let wanted = displayID
         guard let display = content.displays.first(where: { $0.displayID == wanted }) ?? content.displays.first else {
             throw ToolError("No display to capture.")
         }

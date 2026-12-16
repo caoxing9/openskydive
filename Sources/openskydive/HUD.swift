@@ -17,7 +17,10 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private var captionText = ""
     private var captionColor = NSColor.labelColor
     private var captionPanel: NSPanel?
-    private var captionGlass: NSView?
+    private var captionRoot: NSView?
+    private var captionHolder: HoverView?
+    private var captionBody: NSView?
+    private var captionClose: CloseButton?
     private let field = NSTextField()
     private let caption = NSTextField(labelWithString: "")
     private let mic = MicButton()
@@ -29,6 +32,8 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private var hideWork: DispatchWorkItem?
     private var follow: Timer?
     private var typing: Timer?
+    private var lastTypedText: String?
+    private var keyObservers: [NSObjectProtocol] = []
     /// Working: the stop button sits beside the mic.
     private var busy = false
     private var modelLine = ""
@@ -45,6 +50,15 @@ final class HUD: NSObject, NSTextFieldDelegate {
     private let ringLayer = CALayer()
     private let inset: CGFloat = 9  // room for the close button on the corner
     private let margin: CGFloat = 4  // room for the focus outline's glow, right and below
+
+    deinit {
+        follow?.invalidate()
+        typing?.invalidate()
+        hideWork?.cancel()
+        captionFade?.cancel()
+        unheard?.cancel()
+        for observer in keyObservers { NotificationCenter.default.removeObserver(observer) }
+    }
 
     private static func glass(_ size: NSSize, radius: CGFloat) -> (outer: NSView, content: NSView) {
         let content = NSView(frame: NSRect(origin: .zero, size: size))
@@ -118,9 +132,11 @@ final class HUD: NSObject, NSTextFieldDelegate {
         placeRing(outer.frame, radius: capsule.height / 2)
         root.addSubview(ring)
         for (name, on) in [(NSWindow.didBecomeKeyNotification, true), (NSWindow.didResignKeyNotification, false)] {
-            NotificationCenter.default.addObserver(forName: name, object: pill, queue: .main) { [weak self] _ in
-                self?.focusRing(on)
-            }
+            keyObservers.append(
+                NotificationCenter.default.addObserver(forName: name, object: pill, queue: .main) { [weak self] _ in
+                    self?.focusRing(on)
+                }
+            )
         }
 
         let w = capsule.width, h = capsule.height
@@ -240,6 +256,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         guard let pill else { return }
         guard text != nil || thinkingShown || statusPanel?.isVisible == true else { return }
         if text == nil && !thinkingShown {
+            if let orb = statusMark?.sublayers?.first(where: { $0.name == "orb" }) { Overlay.stopCast(orb) }
             statusPanel?.orderOut(nil)
             statusLabel.stringValue = ""
             return
@@ -267,10 +284,12 @@ final class HUD: NSObject, NSTextFieldDelegate {
             let m = Overlay.pointer()
             m.opacity = 1
             Overlay.show(arrow: false, on: m)
-            if let orb = m.sublayers?.first(where: { $0.name == "orb" }) { Overlay.cast(orb, thinking: true) }
             m.setAffineTransform(CGAffineTransform(scaleX: 0.72, y: 0.72))
             return m
         }()
+        if let orb = mark.sublayers?.first(where: { $0.name == "orb" }), !Overlay.isCasting(orb) {
+            Overlay.cast(orb, thinking: true)
+        }
         statusMark = mark
         mark.removeFromSuperlayer()
         mark.position = CGPoint(x: 17, y: height / 2)
@@ -289,6 +308,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         let font = field.font ?? .systemFont(ofSize: 15)
         // The editor's text includes what an input method is still composing.
         let typed = (field.currentEditor() as? NSTextView)?.string ?? field.stringValue
+        lastTypedText = typed
         let text = typed.isEmpty ? (field.placeholderString ?? "") : typed
         let textWidth = ceil((text as NSString).size(withAttributes: [.font: font]).width) + 8
         let chrome: CGFloat = 18 + (busy ? 80 : 48)
@@ -400,14 +420,19 @@ final class HUD: NSObject, NSTextFieldDelegate {
 
     func show(label: String) {
         hideWork?.cancel()
+        hideWork = nil
         if pill == nil { build() }
         place()
+        lastTypedText = nil
         // Two displays: the capsule goes with the pointer to the other one.
         follow?.invalidate()
         follow = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in self?.followMouse() }
         typing?.invalidate()
         typing = Timer.scheduledTimer(withTimeInterval: 0.12, repeats: true) { [weak self] _ in
-            guard let self, self.field.currentEditor() != nil else { return }
+            guard let self, let editor = self.field.currentEditor() as? NSTextView else { return }
+            let current = editor.string
+            guard current != self.lastTypedText else { return }
+            self.lastTypedText = current
             self.relayout()
         }
         modelLine = ""
@@ -415,6 +440,16 @@ final class HUD: NSObject, NSTextFieldDelegate {
         field.placeholderString = L("Connecting…", "连接中…")
         working(false)
         pill?.orderFrontRegardless()
+    }
+
+    private func stopTimers() {
+        follow?.invalidate()
+        follow = nil
+        typing?.invalidate()
+        typing = nil
+        unheard?.cancel()
+        unheard = nil
+        lastTypedText = nil
     }
 
     /// Off: a struck-through mic. On: a filled red one, and the field says
@@ -461,6 +496,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
         case .acting:
             working(true)
         case .ended:
+            stopTimers()
             field.placeholderString = L("Session ended", "会话已结束")
             listening(false)
             mic.contentTintColor = .tertiaryLabelColor
@@ -517,6 +553,48 @@ final class HUD: NSObject, NSTextFieldDelegate {
         }
     }
 
+    private func ensureCaptionViews() {
+        guard captionRoot == nil, let captionPanel else { return }
+        caption.font = NSFont.systemFont(ofSize: 17, weight: .regular)
+        caption.alignment = .left
+        caption.maximumNumberOfLines = 12
+        caption.lineBreakMode = .byWordWrapping
+        caption.cell?.truncatesLastVisibleLine = true
+
+        let body = NSView(frame: .zero)
+        body.wantsLayer = true
+        body.layer?.backgroundColor = NSColor.white.cgColor
+        body.layer?.borderColor = NSColor.black.withAlphaComponent(0.06).cgColor
+        body.layer?.borderWidth = 0.5
+        body.layer?.shadowColor = NSColor.black.cgColor
+        body.layer?.shadowOpacity = 0.12
+        body.layer?.shadowRadius = 6
+        body.layer?.shadowOffset = CGSize(width: 0, height: -2)
+        body.addSubview(caption)
+
+        // Room on the corner for the bubble's own close button.
+        let holder = HoverView(frame: .zero)
+        holder.addSubview(body)
+
+        let close = CloseButton(frame: NSRect(x: 0, y: 0, width: 22, height: 22))
+        close.onPress = { [weak self] in self?.closeBubble(-1) }
+        close.alphaValue = 0
+        holder.addSubview(close)
+        holder.onHover = { [weak close] inside in
+            NSAnimationContext.runAnimationGroup { $0.duration = 0.15; close?.animator().alphaValue = inside ? 1 : 0 }
+        }
+
+        let root = NSView(frame: .zero)
+        root.addSubview(holder)
+        captionPanel.contentView = root
+        captionPanel.ignoresMouseEvents = false
+
+        captionRoot = root
+        captionHolder = holder
+        captionBody = body
+        captionClose = close
+    }
+
     /// What the model says, as Skydive shows it: a white bubble under the
     /// capsule, the latest reply only, several lines at most, with a close
     /// button that shows on hover.
@@ -526,76 +604,44 @@ final class HUD: NSObject, NSTextFieldDelegate {
         captionColor = color
         captionFade?.cancel()
         let font = NSFont.systemFont(ofSize: 17, weight: .regular)
-        let maxWidth: CGFloat = 460, padX: CGFloat = 20, padY: CGFloat = 12, gap: CGFloat = 8, corner: CGFloat = 10
+        let maxWidth: CGFloat = 460, padX: CGFloat = 20, padY: CGFloat = 12, corner: CGFloat = 10, maxLines = 12
         let lineHeight = ceil(font.ascender - font.descender + font.leading) + 2
 
-        func trimmed(_ t: String) -> String {
-            let t = t.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Long speech keeps its newest part.
-            return t.count > 600 ? "…" + String(t.suffix(600)) : t
-        }
-        // Which: -1, the reply (one bubble at a time).
-        var lines: [(String, NSColor, Int, Int)] = []
-        if !bubbleClosed { lines.append((trimmed(text), color == .labelColor ? .black : color, 12, -1)) }
-        lines = lines.filter { !$0.0.isEmpty }
-        guard !lines.isEmpty else {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Long speech keeps its newest part.
+        let line = trimmed.count > 600 ? "…" + String(trimmed.suffix(600)) : trimmed
+        guard !bubbleClosed, !line.isEmpty else {
             captionPanel.orderOut(nil)
             return
         }
-        var bubbles: [(NSView, NSSize)] = []
-        for (line, tint, maxLines, which) in lines {
-            let label = which == -1 ? caption : NSTextField(labelWithString: "")
-            label.removeFromSuperview()
-            label.font = font
-            label.textColor = tint
-            label.alignment = .left
-            label.maximumNumberOfLines = maxLines
-            label.lineBreakMode = .byWordWrapping
-            label.cell?.truncatesLastVisibleLine = true
-            label.stringValue = line
-            let fit = label.sizeThatFits(NSSize(width: maxWidth - padX * 2, height: 2000))
-            let width = min(maxWidth, ceil(fit.width) + padX * 2)
-            let textHeight = min(ceil(label.sizeThatFits(NSSize(width: width - padX * 2, height: 2000)).height),
-                                 lineHeight * CGFloat(maxLines))
-            let size = NSSize(width: width, height: textHeight + padY * 2)
-            let body = NSView(frame: NSRect(origin: .zero, size: size))
-            body.wantsLayer = true
-            body.layer?.backgroundColor = NSColor.white.cgColor
-            body.layer?.cornerRadius = min(size.height / 2, 24)
-            body.layer?.borderColor = NSColor.black.withAlphaComponent(0.06).cgColor
-            body.layer?.borderWidth = 0.5
-            body.layer?.shadowColor = NSColor.black.cgColor
-            body.layer?.shadowOpacity = 0.12
-            body.layer?.shadowRadius = 6
-            body.layer?.shadowOffset = CGSize(width: 0, height: -2)
-            label.frame = NSRect(x: padX, y: padY, width: size.width - padX * 2, height: textHeight)
-            body.addSubview(label)
-            // Each bubble has room on its corner for its own close button.
-            let holder = HoverView(frame: NSRect(x: 0, y: 0, width: size.width + corner, height: size.height + corner))
-            body.frame.origin = NSPoint(x: corner, y: 0)
-            holder.addSubview(body)
-            let close = CloseButton(frame: NSRect(x: 0, y: holder.frame.height - 22, width: 22, height: 22))
-            close.onPress = { [weak self] in self?.closeBubble(which) }
-            close.alphaValue = 0
-            holder.addSubview(close)
-            holder.onHover = { [weak close] inside in
-                NSAnimationContext.runAnimationGroup { $0.duration = 0.15; close?.animator().alphaValue = inside ? 1 : 0 }
-            }
-            bubbles.append((holder, holder.frame.size))
-        }
+
+        ensureCaptionViews()
+        guard let root = captionRoot, let holder = captionHolder, let body = captionBody, let close = captionClose else { return }
+
+        let wasVisible = captionPanel.isVisible
+        caption.textColor = color == .labelColor ? .black : color
+        caption.stringValue = line
+        let fit = caption.sizeThatFits(NSSize(width: maxWidth - padX * 2, height: 2000))
+        let bubbleWidth = min(maxWidth, ceil(fit.width) + padX * 2)
+        let textHeight = min(
+            ceil(caption.sizeThatFits(NSSize(width: bubbleWidth - padX * 2, height: 2000)).height),
+            lineHeight * CGFloat(maxLines))
+        let size = NSSize(width: bubbleWidth, height: textHeight + padY * 2)
+        let holderSize = NSSize(width: size.width + corner, height: size.height + corner)
         let shadowRoom: CGFloat = 12
-        let gapBetween = gap - corner
-        let width = bubbles.map(\.1.width).max()! + shadowRoom
-        let height = bubbles.map(\.1.height).reduce(0, +) + gapBetween * CGFloat(bubbles.count - 1) + shadowRoom
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: width, height: height))
-        var top = height
-        for (holder, size) in bubbles {
-            holder.frame.origin = NSPoint(x: 0, y: top - size.height)
-            root.addSubview(holder)
-            top -= size.height + gapBetween
-        }
-        captionPanel.contentView = root
-        captionPanel.ignoresMouseEvents = false
+        let width = holderSize.width + shadowRoom
+        let height = holderSize.height + shadowRoom
+
+        root.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        holder.frame = NSRect(x: 0, y: height - holderSize.height, width: holderSize.width, height: holderSize.height)
+        body.frame = NSRect(x: corner, y: 0, width: size.width, height: size.height)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        body.layer?.cornerRadius = min(size.height / 2, 24)
+        CATransaction.commit()
+        caption.frame = NSRect(x: padX, y: padY, width: size.width - padX * 2, height: textHeight)
+        close.frame.origin = NSPoint(x: 0, y: holderSize.height - 22)
+        if !wasVisible { close.alphaValue = 0 }
 
         // Under the capsule, kept on its screen.
         // The status line's place is always kept, so replies don't jump when it comes and goes.
@@ -626,7 +672,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
                 ctx.duration = 0.4
                 self?.captionPanel?.animator().alphaValue = 0
             } completionHandler: {
-                self?.captionPanel?.orderOut(nil)
+                if self?.captionPanel?.alphaValue == 0 {
+                    self?.captionPanel?.orderOut(nil)
+                }
             }
         }
         captionFade = work
@@ -634,15 +682,15 @@ final class HUD: NSObject, NSTextFieldDelegate {
     }
 
     func hideSoon() {
+        hideWork?.cancel()
         state(.ended, label: "")
         let work = DispatchWorkItem { [weak self] in
-            self?.follow?.invalidate()
-            self?.follow = nil
-            self?.typing?.invalidate()
-            self?.typing = nil
-            self?.statusPanel?.orderOut(nil)
-            self?.pill?.orderOut(nil)
-            self?.captionPanel?.orderOut(nil)
+            guard let self else { return }
+            self.stopTimers()
+            if let orb = self.statusMark?.sublayers?.first(where: { $0.name == "orb" }) { Overlay.stopCast(orb) }
+            self.statusPanel?.orderOut(nil)
+            self.pill?.orderOut(nil)
+            self.captionPanel?.orderOut(nil)
         }
         hideWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)

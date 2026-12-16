@@ -121,6 +121,7 @@ enum AX {
     // MARK: The frontmost app
 
     private static var prepared = Set<pid_t>()
+    private static let preparedLock = NSLock()
 
     static var frontmost: NSRunningApplication? { NSWorkspace.shared.frontmostApplication }
 
@@ -130,8 +131,8 @@ enum AX {
     static func application(_ pid: pid_t) -> AXUIElement {
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 1.0)
-        if !prepared.contains(pid) {
-            prepared.insert(pid)
+        let needsPrepare = preparedLock.withLock { prepared.insert(pid).inserted }
+        if needsPrepare {
             AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
         }
         return app

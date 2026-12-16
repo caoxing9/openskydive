@@ -8,7 +8,11 @@ final class LiveSession {
     }
 
     private(set) var state: State = .connecting {
-        didSet { DispatchQueue.main.async { self.onState?(self.state) } }
+        didSet {
+            let notify = onState
+            let next = state
+            DispatchQueue.main.async { notify?(next) }
+        }
     }
     var onState: ((State) -> Void)?
     /// A line for the transcript: who ("you", "model", "tool", "error") and what.
@@ -42,11 +46,16 @@ final class LiveSession {
     func stop() {
         guard state != .ended else { return }
         state = .ended
+        onState = nil
+        onLine = nil
+        onListening = nil
         frameTimer?.cancel()
         frameTimer = nil
         quiet?.cancel()
+        quiet = nil
         audio?.stop()
         audio = nil
+        provider.onEvent = nil
         provider.close()
         Overlay.shared.hold(false)
     }
@@ -58,16 +67,16 @@ final class LiveSession {
     private var quiet: DispatchWorkItem?
 
     func setListening(_ on: Bool) {
-        DispatchQueue.main.async { [self] in
-            guard let audio, state != .ended else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let audio = self.audio, self.state != .ended else { return }
             do {
                 try audio.listen(on)
             } catch {
-                onLine?("error", L("Microphone: \(error). You can still type.", "麦克风出错：\(error)。仍可打字。"))
+                self.onLine?("error", L("Microphone: \(error). You can still type.", "麦克风出错：\(error)。仍可打字。"))
             }
-            if on, audio.listening { stayAwake() } else { quiet?.cancel() }
+            if on, audio.listening { self.stayAwake() } else { self.quiet?.cancel() }
             warn("mic \(audio.listening ? "on" : "off")")
-            onListening?(audio.listening)
+            self.onListening?(audio.listening)
         }
     }
 
@@ -101,12 +110,12 @@ final class LiveSession {
         }
         switch event {
         case .ready:
-            DispatchQueue.main.async { self.beginStreaming() }
+            DispatchQueue.main.async { [weak self] in self?.beginStreaming() }
         case .audio(let pcm):
             audio?.play(pcm)
         case .heard(let text):
             onLine?("you", text)
-            DispatchQueue.main.async { if self.listening { self.stayAwake() } }
+            DispatchQueue.main.async { [weak self] in if self?.listening == true { self?.stayAwake() } }
         case .said(let text):
             said += text
             onLine?("model", text)
@@ -116,7 +125,7 @@ final class LiveSession {
             if !said.isEmpty { warn("[model] \(said)") }
             said = ""
             onLine?("turn", "")
-            DispatchQueue.main.async { if self.listening { self.stayAwake() } }
+            DispatchQueue.main.async { [weak self] in if self?.listening == true { self?.stayAwake() } }
         case .toolCall(let id, let name, let args):
             run(id: id, name: name, args: args)
         case .error(let message):
@@ -124,7 +133,7 @@ final class LiveSession {
         case .closed(let reason):
             if state != .ended {
                 onLine?("error", L("Session ended", "会话已结束") + (reason.map { ": \($0)" } ?? "."))
-                DispatchQueue.main.async { self.stop() }
+                DispatchQueue.main.async { [weak self] in self?.stop() }
             }
         }
     }

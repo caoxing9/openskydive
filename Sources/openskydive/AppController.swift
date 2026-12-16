@@ -63,7 +63,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             }
             return
         }
-        if !Onboarding.needed && Settings.makeProvider() != nil { startSession() }
+        if !Onboarding.needed && Settings.hasProvider() { startSession() }
     }
 
     func start() {
@@ -238,14 +238,15 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
                 DispatchQueue.main.async { self?.hud.add(who, text) }
             }
             session.onListening = { [weak self] on in self?.hud.listening(on) }
-            session.onState = { [weak self] state in
-                guard let self else { return }
-                self.hud.state(state, label: realtime.label)
-                if state == .ended, self.session === session {
+            session.onState = { [weak self, weak session] state in
+                guard let self, let session, self.session === session else { return }
+                if state == .ended {
+                    self.stopDictation()
                     self.session = nil
                     self.setIcon(live: false)
                     self.rebuildMenu()
                 }
+                self.hud.state(state, label: realtime.label)
             }
             self.session = session
             self.setIcon(live: true)
@@ -277,8 +278,8 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         if let running = dictation {
             dictationCap?.cancel()
             hud.listening(false)
-            running.finish { [weak self] text in
-                guard let self, self.dictation === running else { return }
+            running.finish { [weak self, weak running] text in
+                guard let self, let running, self.dictation === running else { return }
                 self.dictation = nil
                 // What was still waiting to be sent, then the last words.
                 self.flushSpoken(adding: text)
@@ -293,14 +294,14 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         session.hush()
         hud.listening(true)
         wire(new)
-        new.onError = { [weak self] message in
+        new.onError = { [weak self, weak new] message in
             warn("dictation: \(message)")
-            guard let self, self.dictation === new else { return }
+            guard let self, let new, self.dictation === new else { return }
             self.stopDictation()
             self.hud.add("error", message)
         }
-        new.start(locale: Settings.speechLocale) { [weak self] error in
-            guard let self, self.dictation === new else { return }
+        new.start(locale: Settings.speechLocale) { [weak self, weak new] error in
+            guard let self, let new, self.dictation === new else { return }
             if let error {
                 warn("dictation failed to start: \(error.localizedDescription)")
                 self.dictation = nil
@@ -321,8 +322,9 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
     /// Never left open: a minute with nothing said, the mic goes off.
     private func keepAwake(_ running: Dictating) {
         dictationCap?.cancel()
-        let cap = DispatchWorkItem { [weak self] in
-            if self?.dictation === running { self?.micClicked() }
+        let cap = DispatchWorkItem { [weak self, weak running] in
+            guard let self, let running, self.dictation === running else { return }
+            self.micClicked()
         }
         dictationCap = cap
         DispatchQueue.main.asyncAfter(deadline: .now() + 60, execute: cap)
@@ -343,20 +345,21 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         spoken = ""
         spokenSince = nil
         spokenFlush?.cancel()
-        running.onText = { [weak self] text in
-            guard let self, self.dictation === running else { return }
+        spokenFlush = nil
+        running.onText = { [weak self, weak running] text in
+            guard let self, let running, self.dictation === running else { return }
             self.hud.dictated(AppController.join(self.spoken, text))
             if self.dictationCap != nil, !text.isEmpty { self.keepAwake(running) }
         }
-        running.onSegment = { [weak self] piece in
-            guard let self, self.dictation === running else { return }
+        running.onSegment = { [weak self, weak running] piece in
+            guard let self, let running, self.dictation === running else { return }
             if self.spoken.isEmpty { self.spokenSince = Date() }
             self.spoken = AppController.join(self.spoken, piece)
             self.hud.dictated(self.spoken)
             self.keepAwake(running)
             self.spokenFlush?.cancel()
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, self.dictation === running else { return }
+            let work = DispatchWorkItem { [weak self, weak running] in
+                guard let self, let running, self.dictation === running else { return }
                 self.flushSpoken(adding: "")
             }
             self.spokenFlush = work
@@ -400,9 +403,13 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         dictation = mac
         hud.listening(true)
         wire(mac)
-        mac.onError = { [weak self] message in self?.hud.add("error", message) }
-        mac.start(locale: Settings.speechLocale) { [weak self] error in
-            guard let self, self.dictation === mac else { return }
+        mac.onError = { [weak self, weak mac] message in
+            guard let self, let mac, self.dictation === mac else { return }
+            self.stopDictation()
+            self.hud.add("error", message)
+        }
+        mac.start(locale: Settings.speechLocale) { [weak self, weak mac] error in
+            guard let self, let mac, self.dictation === mac else { return }
             if let error {
                 self.dictation = nil
                 self.hud.listening(false)
@@ -417,7 +424,9 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         dictationCap?.cancel()
         dictationCap = nil
         spokenFlush?.cancel()
+        spokenFlush = nil
         spoken = ""
+        spokenSince = nil
         dictation?.cancel()
         dictation = nil
         hud.listening(false)

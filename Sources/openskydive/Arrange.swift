@@ -40,6 +40,7 @@ extension Toolbox {
         // Nearest spot first keeps the hand's path short and natural.
         var free = Array(spots.indices)
         var moved = 0
+        let useFinder = args["items"] == nil && Input.ownPointer && Toolbox.canAutomateFinder()
         for item in items {
             if Takeover.consume() {
                 throw ToolError("The person pressed Esc after \(moved) of \(items.count). Stop, and ask them.")
@@ -49,7 +50,7 @@ extension Toolbox {
             free.removeAll { $0 == best }
             // Desktop icons: Finder puts them there itself, and the agent's
             // pointer carries each one over, so the person's mouse stays put.
-            if args["items"] == nil, Input.ownPointer, Toolbox.place(item.label, from: item.point, at: spots[best]) {
+            if useFinder, Toolbox.place(item.label, from: item.point, at: spots[best]) {
                 moved += 1
                 continue
             }
@@ -61,6 +62,21 @@ extension Toolbox {
             usleep(120_000)
         }
         return "arranged \(moved) \(args["items"] == nil ? "desktop icons" : "items") into a \(shape)"
+    }
+
+    /// Checks Finder Automation permission off the main thread before running
+    /// per-icon AppleScripts, so a TCC consent prompt never blocks the main
+    /// thread and a denied permission avoids N wasted main-thread hops.
+    private static func canAutomateFinder() -> Bool {
+        let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.finder")
+        guard let aeDesc = target.aeDesc else { return false }
+        let status = AEDeterminePermissionToAutomateTarget(
+            aeDesc, AEEventClass(typeWildCard), AEEventID(typeWildCard), !Thread.isMainThread)
+        if status != noErr {
+            warn("Finder automation unavailable (\(status)); falling back to dragging")
+            return false
+        }
+        return true
     }
 
     /// Moves a desktop icon by asking Finder (its centre, in screen points),
@@ -99,12 +115,13 @@ extension Toolbox {
         else { throw ToolError("Nothing to restore: the desktop hasn't been arranged.") }
         clearDesktop()
         var moved = 0
+        let useFinder = Input.ownPointer && canAutomateFinder()
         for icon in desktopIcons() {
             if Takeover.consume() { throw ToolError("The person pressed Esc. Stop, and ask them.") }
             guard let row = rows.first(where: { $0["name"] as? String == icon.label }),
                 let x = row["x"] as? Double, let y = row["y"] as? Double
             else { continue }
-            if Input.ownPointer, place(icon.label, from: icon.point, at: CGPoint(x: x, y: y)) {
+            if useFinder, place(icon.label, from: icon.point, at: CGPoint(x: x, y: y)) {
                 moved += 1
                 continue
             }

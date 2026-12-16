@@ -125,6 +125,24 @@ enum Settings {
         set { defaults.set(newValue.identifier, forKey: "speechLocale") }
     }
 
+    /// Whether the chosen provider is ready to run, without reading keychain
+    /// secrets or constructing a provider instance.
+    static func hasProvider(_ chosen: String? = nil) -> Bool {
+        let provider = chosen ?? self.provider
+        let env = ProcessInfo.processInfo.environment
+        switch provider {
+        case "local":
+            if #available(macOS 26, *) { return true }
+            return false
+        case "openai":
+            return Keychain.has(provider) || !(env["OPENAI_API_KEY"] ?? "").isEmpty
+        default:
+            return Keychain.has(provider)
+                || !(env["GEMINI_API_KEY"] ?? "").isEmpty
+                || !(env["GOOGLE_API_KEY"] ?? "").isEmpty
+        }
+    }
+
     /// Builds the live model the person picked.
     static func makeProvider(_ chosen: String? = nil) -> RealtimeProvider? {
         let provider = chosen ?? self.provider

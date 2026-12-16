@@ -5,14 +5,14 @@ import AppKit
 /// while System Settings is open at the right list — a bar docked to the
 /// bottom of its window with the app to drag up into that list. Then a page
 /// for the model key, and the first session starts.
-final class Onboarding: NSObject {
+final class Onboarding: NSObject, NSWindowDelegate {
     static let shared = Onboarding()
 
     enum Step: Int {
         case accessibility, screen, key, done
     }
 
-    static var needed: Bool { !AX.isTrusted || !Screen.canCapture || Settings.makeProvider() == nil }
+    static var needed: Bool { !AX.isTrusted || !Screen.canCapture || !Settings.hasProvider() }
 
     var onDone: (() -> Void)?
 
@@ -51,11 +51,18 @@ final class Onboarding: NSObject {
     /// Opened from the menu: stays up even when everything is set, showing
     /// the state, instead of closing at once (which looked like a crash).
     private var manual = false
+    private var isOpen = false
+    private var cachedHasProvider = false
+    private var lastProviderCheck = Date.distantPast
+    private var checkingProvider = false
 
     func show(manual: Bool = false) {
         self.manual = manual
+        self.isOpen = true
         if window == nil { window = build() }
-        page = AX.isTrusted && Screen.canCapture && !(manual && Settings.makeProvider() != nil) ? 1 : 0
+        cachedHasProvider = Settings.hasProvider()
+        lastProviderCheck = Date()
+        page = AX.isTrusted && Screen.canCapture && !(manual && cachedHasProvider) ? 1 : 0
         refresh()
         window?.center()
         NSApp.activate(ignoringOtherApps: true)
@@ -65,10 +72,20 @@ final class Onboarding: NSObject {
     }
 
     func close() {
+        isOpen = false
         timer?.invalidate()
+        timer = nil
         dock.hide()
         docked = nil
         window?.orderOut(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        isOpen = false
+        timer?.invalidate()
+        timer = nil
+        dock.hide()
+        docked = nil
     }
 
     /// Writes each page, and the bar for System Settings, as PNGs into `dir`.
@@ -111,6 +128,7 @@ final class Onboarding: NSObject {
         window.titlebarAppearsTransparent = true
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
+        window.delegate = self
         window.standardWindowButton(.miniaturizeButton)?.isHidden = true
         window.standardWindowButton(.zoomButton)?.isHidden = true
 
@@ -230,7 +248,22 @@ final class Onboarding: NSObject {
     private func refresh() {
         let ax = AX.isTrusted
         let screen = Screen.canCapture
-        let hasKey = Settings.makeProvider() != nil
+        if ax && screen && !checkingProvider && Date().timeIntervalSince(lastProviderCheck) >= 2.0 {
+            checkingProvider = true
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let ready = Settings.hasProvider()
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.checkingProvider = false
+                    self.lastProviderCheck = Date()
+                    if self.cachedHasProvider != ready {
+                        self.cachedHasProvider = ready
+                        if self.isOpen { self.refresh() }
+                    }
+                }
+            }
+        }
+        let hasKey = cachedHasProvider
         let now: Step = !ax ? .accessibility : !screen ? .screen : !hasKey ? .key : .done
         if now != step {
             if step == .accessibility && now != .accessibility { warn("accessibility granted") }
@@ -277,39 +310,56 @@ final class Onboarding: NSObject {
     /// install) shows switched on and does nothing for this one. Asked for
     /// only while this copy isn't allowed, so there is nothing to lose, and
     /// the row that comes back is this copy's, ready to switch on or drag in.
-    private func clearStale(_ service: String) {
-        guard let id = Bundle.main.bundleIdentifier, !cleared.contains(service) else { return }
+    private func clearStale(_ service: String, then done: @escaping () -> Void) {
+        guard let id = Bundle.main.bundleIdentifier, !cleared.contains(service) else {
+            done()
+            return
+        }
         cleared.insert(service)
-        let reset = Process()
-        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        reset.arguments = ["reset", service, id]
-        reset.standardOutput = FileHandle.nullDevice
-        reset.standardError = FileHandle.nullDevice
-        guard (try? reset.run()) != nil else { return }
-        reset.waitUntilExit()
-        if reset.terminationStatus == 0 { warn("cleared the \(service) list's entry for \(id)") }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let reset = Process()
+            reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            reset.arguments = ["reset", service, id]
+            reset.standardOutput = FileHandle.nullDevice
+            reset.standardError = FileHandle.nullDevice
+            if (try? reset.run()) != nil {
+                reset.waitUntilExit()
+                if reset.terminationStatus == 0 { warn("cleared the \(service) list's entry for \(id)") }
+            }
+            DispatchQueue.main.async(execute: done)
+        }
     }
 
     private func openPane(_ step: Step) {
         // Asking once puts OpenSkydive in the list (switched off), so a
         // toggle is enough even without dragging. A row left by a copy signed
         // otherwise goes first: switched on, it would allow nothing.
+        let service: String
         let anchor: String
         switch step {
         case .accessibility:
-            clearStale("Accessibility")
-            let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
+            service = "Accessibility"
             anchor = "Privacy_Accessibility"
         case .screen:
-            clearStale("ScreenCapture")
-            _ = CGRequestScreenCaptureAccess()
+            service = "ScreenCapture"
             anchor = "Privacy_ScreenCapture"
         case .key, .done:
             return
         }
         opened = step
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!)
+        clearStale(service) { [weak self] in
+            guard let self, self.isOpen else { return }
+            switch step {
+            case .accessibility:
+                let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false] as CFDictionary
+                _ = AXIsProcessTrustedWithOptions(options)
+            case .screen:
+                _ = CGRequestScreenCaptureAccess()
+            case .key, .done:
+                return
+            }
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)")!)
+        }
     }
 
     @objc private func continueToKey() {
@@ -320,7 +370,7 @@ final class Onboarding: NSObject {
         // Inside Aries the key is set in Aries's settings.
         if embedded {
             close()
-            if Settings.makeProvider() == nil { Host.openSettings() } else { onDone?() }
+            if !Settings.hasProvider() { Host.openSettings() } else { onDone?() }
             return
         }
         page = 1
@@ -381,6 +431,8 @@ final class Onboarding: NSObject {
                 if let error { warn("could not check the key: \(error.localizedDescription); keeping it") }
                 Keychain.set(provider, key)
                 Settings.provider = provider
+                self.cachedHasProvider = Settings.hasProvider()
+                self.lastProviderCheck = Date()
                 warn("\(provider) key saved from setup")
                 self.refresh()
             }

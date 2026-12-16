@@ -9,16 +9,23 @@ import Foundation
 /// the model's PCM is played as it streams in and dropped on barge-in.
 final class AudioIO {
     private var engine = AVAudioEngine()
+    private var tapInstalled = false
     private var player = AVAudioPlayerNode()
     private let playFormat: AVAudioFormat
     private let micFormat: AVAudioFormat
     private var converter: AVAudioConverter?
     private let onChunk: (Data) -> Void
-    private(set) var running = false
+    private let micQueue = DispatchQueue(label: "openskydive.mic")
+    private let stateLock = NSLock()
+    private var _running = false
+    var running: Bool { stateLock.withLock { _running } }
     var muted = false
     /// Without echo cancellation the mic would hear the model's own voice
     /// and cut it off: then it is half-duplex, deaf while the model speaks.
-    private var echoCancelled = true
+    private var _echoCancelled = true
+    private var _listening = false
+    private var _buffers = 0
+    private var micGeneration: UInt64 = 0
     private var queued = 0
     private var quietUntil = Date.distantPast
     private let counter = NSLock()
@@ -43,7 +50,7 @@ final class AudioIO {
     func start() throws {
         guard !running else { return }
         startSpeaker()
-        running = true
+        stateLock.withLock { _running = true }
         observer = NotificationCenter.default.addObserver(
             forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main
         ) { [weak self] _ in self?.devicesChanged() }
@@ -52,7 +59,7 @@ final class AudioIO {
     private var observer: NSObjectProtocol?
 
     /// Whether the mic is open and streaming.
-    private(set) var listening = false
+    var listening: Bool { stateLock.withLock { _listening } }
 
     /// Opens or closes the mic. The mic gets its own engine, with Apple's
     /// voice processing (noise and echo suppression) when the device allows
@@ -61,31 +68,57 @@ final class AudioIO {
     /// while the model speaks. Closed, its engine is let go, so macOS no
     /// longer shows the mic as in use.
     func listen(_ on: Bool) throws {
-        guard running, on != listening else { return }
+        let shouldChange = stateLock.withLock { () -> Bool in
+            guard _running, on != _listening else { return false }
+            if !on {
+                _listening = false
+                micGeneration &+= 1
+                converter = nil
+            }
+            return true
+        }
+        guard shouldChange else { return }
         if !on {
-            listening = false
-            freshEngine()
+            micQueue.async { [weak self] in
+                guard let self else { return }
+                self.cancelMicTimers()
+                self.freshEngine()
+            }
             return
         }
-        echoCancelled = false
-        do {
-            if let worked {
-                try startMic(voiceProcessing: worked)
-            } else {
-                try startMic(voiceProcessing: true)
+        stateLock.withLock { _echoCancelled = false }
+        try micQueue.sync {
+            self.cancelMicTimers()
+            let initialVP = self.worked ?? true
+            var needsAsyncRetry = false
+            do {
+                try self.startMic(voiceProcessing: initialVP)
+            } catch {
+                if initialVP {
+                    warn("voice processing unavailable (\(error.localizedDescription)); using the plain microphone")
+                    self.freshEngine()
+                    do {
+                        try self.startMic(voiceProcessing: false)
+                    } catch {
+                        guard AVCaptureDevice.default(for: .audio) != nil else { throw error }
+                        warn("microphone busy (\(error.localizedDescription)); retrying in background")
+                        needsAsyncRetry = true
+                    }
+                } else {
+                    guard AVCaptureDevice.default(for: .audio) != nil else { throw error }
+                    warn("microphone busy (\(error.localizedDescription)); retrying in background")
+                    needsAsyncRetry = true
+                }
             }
-        } catch {
-            warn("voice processing unavailable (\(error.localizedDescription)); using the plain microphone")
-            try restartMic(voiceProcessing: false)
+            self.stateLock.withLock { self._listening = true }
+            self.startedAt = Date()
+            self.stalls = 0
+            if needsAsyncRetry { self.scheduleRestartMic(voiceProcessing: false) }
+            self.watchMic()
         }
-        listening = true
-        startedAt = Date()
-        stalls = 0
-        watchMic()
     }
 
     private var startedAt = Date.distantPast
-    private var buffers = 0
     private var voiceProcessing = true
 
     /// A mic that stops delivering is started again, for as long as the
@@ -93,44 +126,60 @@ final class AudioIO {
     /// the mic opens, or a device change, can leave the engine running but
     /// deaf. Each try flips voice processing, which some devices refuse.
     private var watching = false
+    private var watchWork: DispatchWorkItem?
+    private var restarting = false
+    private var restartWork: DispatchWorkItem?
+    private var restartToken: UInt64 = 0
     private var stalls = 0
     private var heard = false
     /// Whether voice processing was on the last time the mic worked.
     private var worked: Bool?
 
+    private func cancelMicTimers() {
+        watchWork?.cancel()
+        watchWork = nil
+        watching = false
+        restartWork?.cancel()
+        restartWork = nil
+        restartToken &+= 1
+        restarting = false
+    }
+
     private func watchMic() {
         guard !watching else { return }
         watching = true
-        var seen = buffers
+        var seen = stateLock.withLock { _buffers }
         func check() {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 guard self.running, self.listening else {
                     self.watching = false
+                    self.watchWork = nil
                     return
                 }
-                if self.buffers == seen {
-                    self.stalls += 1
-                    if self.stalls <= 6 || self.stalls % 10 == 0 {
-                        warn("microphone silent on \(AudioIO.inputName()) (try \(self.stalls)); restarting it")
-                    }
-                    do {
+                let current = self.stateLock.withLock { self._buffers }
+                if current == seen {
+                    if !self.restarting {
+                        self.stalls += 1
+                        if self.stalls <= 6 || self.stalls % 10 == 0 {
+                            warn("microphone silent on \(AudioIO.inputName()) (try \(self.stalls)); restarting it")
+                        }
                         // The mode that last worked first, then the other.
                         let first = self.worked ?? false
-                        try self.restartMic(voiceProcessing: self.stalls % 2 == 1 ? first : !first)
-                    } catch {
-                        warn("microphone restart failed: \(error.localizedDescription)")
+                        self.scheduleRestartMic(voiceProcessing: self.stalls % 2 == 1 ? first : !first)
+                        self.startedAt = Date()
                     }
-                    self.startedAt = Date()
                 } else if self.stalls > 0 || !self.heard {
                     warn("microphone live on \(AudioIO.inputName()) (voice processing \(self.voiceProcessing))")
                     self.worked = self.voiceProcessing
                     self.stalls = 0
                     self.heard = true
                 }
-                seen = self.buffers
+                seen = self.stateLock.withLock { self._buffers }
                 check()
             }
+            watchWork = work
+            micQueue.asyncAfter(deadline: .now() + 2.5, execute: work)
         }
         check()
     }
@@ -156,28 +205,64 @@ final class AudioIO {
     /// waiting on the main thread after a device change, and hung the app.
     private func freshEngine() {
         let old = engine
+        let hadTap = tapInstalled
+        tapInstalled = false
         engine = AVAudioEngine()
+        stateLock.withLock {
+            micGeneration &+= 1
+            converter = nil
+        }
         DispatchQueue.global(qos: .utility).async {
-            old.inputNode.removeTap(onBus: 0)
+            if hadTap { old.inputNode.removeTap(onBus: 0) }
             old.stop()
             _ = old
         }
     }
 
-    private func restartMic(voiceProcessing: Bool) throws {
-        freshEngine()
-        var last: Error?
-        for delay in [0.3, 0.8, 1.5] {
-            usleep(useconds_t(delay * 1_000_000))
-            do {
-                try startMic(voiceProcessing: voiceProcessing)
+    private func scheduleRestartMic(
+        voiceProcessing: Bool, delays: [Double] = [0.3, 0.8, 1.5], index: Int = 0, token: UInt64? = nil
+    ) {
+        let currentToken: UInt64
+        if let token {
+            guard token == restartToken else { return }
+            currentToken = token
+        } else {
+            restartWork?.cancel()
+            restartToken &+= 1
+            currentToken = restartToken
+            restarting = true
+            freshEngine()
+        }
+        guard index < delays.count else {
+            restarting = false
+            restartWork = nil
+            warn("microphone restart failed: could not start the microphone.")
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.restartToken == currentToken, self.running, self.listening else {
+                self?.restarting = false
                 return
+            }
+            do {
+                try self.startMic(voiceProcessing: voiceProcessing)
+                self.restarting = false
+                self.restartWork = nil
+                self.startedAt = Date()
             } catch {
-                last = error
-                freshEngine()
+                self.freshEngine()
+                if index + 1 < delays.count {
+                    self.scheduleRestartMic(
+                        voiceProcessing: voiceProcessing, delays: delays, index: index + 1, token: currentToken)
+                } else {
+                    self.restarting = false
+                    self.restartWork = nil
+                    warn("microphone restart failed: \(error.localizedDescription)")
+                }
             }
         }
-        throw last ?? ToolError("Could not start the microphone.")
+        restartWork = work
+        micQueue.asyncAfter(deadline: .now() + delays[index], execute: work)
     }
 
     /// Headphones connected, the default device changed. Nothing is torn
@@ -186,8 +271,10 @@ final class AudioIO {
     /// the change left deaf is restarted by the watch; the voice's engine
     /// starts again on the next thing said.
     private func devicesChanged() {
-        guard listening, Date().timeIntervalSince(startedAt) > 2 else { return }
-        warn("audio devices changed (input \(AudioIO.inputName()))")
+        micQueue.async { [weak self] in
+            guard let self, self.listening, Date().timeIntervalSince(self.startedAt) > 2 else { return }
+            warn("audio devices changed (input \(AudioIO.inputName()))")
+        }
     }
 
     private func startMic(voiceProcessing: Bool) throws {
@@ -212,22 +299,36 @@ final class AudioIO {
         guard let converter = AVAudioConverter(from: mono, to: micFormat) else {
             throw ToolError("Could not set up the microphone.")
         }
-        self.converter = converter
+        let generation = stateLock.withLock { () -> UInt64 in
+            micGeneration &+= 1
+            self.converter = converter
+            return micGeneration
+        }
         input.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { [weak self] buffer, _ in
             guard let self else { return }
-            self.buffers += 1
-            guard let first = buffer.floatChannelData?[0],
+            let (active, conv) = self.stateLock.withLock { () -> (Bool, AVAudioConverter?) in
+                guard self.micGeneration == generation else { return (false, nil) }
+                self._buffers += 1
+                return (self._listening, self.converter)
+            }
+            guard active, let conv, let first = buffer.floatChannelData?[0],
                 let one = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: buffer.frameLength)
             else { return }
             one.frameLength = buffer.frameLength
             one.floatChannelData![0].update(from: first, count: Int(buffer.frameLength))
-            self.convert(one)
+            self.convert(one, using: conv)
         }
+        tapInstalled = true
         engine.prepare()
         do {
             try engine.start()
         } catch {
             input.removeTap(onBus: 0)
+            tapInstalled = false
+            stateLock.withLock {
+                micGeneration &+= 1
+                self.converter = nil
+            }
             if voiceProcessing { _ = OSDCatch({ try? input.setVoiceProcessingEnabled(false) }, nil) }
             throw error
         }
@@ -259,9 +360,10 @@ final class AudioIO {
         return true
     }
 
-    private func convert(_ buffer: AVAudioPCMBuffer) {
-        guard listening, let converter else { return }
-        if !echoCancelled {
+    private func convert(_ buffer: AVAudioPCMBuffer, using converter: AVAudioConverter) {
+        let (isListening, isEchoCancelled) = stateLock.withLock { (_listening, _echoCancelled) }
+        guard isListening else { return }
+        if !isEchoCancelled {
             counter.lock()
             let speaking = queued > 0 || Date() < quietUntil
             counter.unlock()
@@ -322,15 +424,29 @@ final class AudioIO {
     }
 
     func stop() {
-        guard running else { return }
+        let wasRunning = stateLock.withLock { () -> Bool in
+            guard _running else { return false }
+            _running = false
+            _listening = false
+            micGeneration &+= 1
+            converter = nil
+            return true
+        }
+        guard wasRunning else { return }
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
-        listening = false
-        engine.inputNode.removeTap(onBus: 0)
+        micQueue.async { [weak self] in
+            guard let self else { return }
+            self.cancelMicTimers()
+            self.freshEngine()
+        }
         player.stop()
-        engine.stop()
-        speaker?.stop()
-        speaker = nil
-        running = false
+        if let old = speaker {
+            speaker = nil
+            DispatchQueue.global(qos: .utility).async {
+                old.stop()
+                _ = old
+            }
+        }
     }
 }

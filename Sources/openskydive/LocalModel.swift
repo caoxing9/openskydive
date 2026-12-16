@@ -13,7 +13,11 @@ final class LocalModel: RealtimeProvider {
     var label: String { "Local · \(model)" }
     let inputRate: Double = 16_000
     let outputRate: Double = 24_000
-    var onEvent: ((RealtimeEvent) -> Void)?
+    private var _onEvent: ((RealtimeEvent) -> Void)?
+    var onEvent: ((RealtimeEvent) -> Void)? {
+        get { lock.withLock { _onEvent } }
+        set { lock.withLock { _onEvent = newValue } }
+    }
 
     static let defaultEndpoint = "http://localhost:11434/v1"
     static let defaultModel = "qwen3-vl:30b"
@@ -42,9 +46,13 @@ final class LocalModel: RealtimeProvider {
     private var converter: AVAudioConverter?
     private var heard = ""
     private var turnTimer: DispatchWorkItem?
+    private var prepareTask: Task<Void, Never>?
     private var listenTask: Task<Void, Never>?
     private let speech = AVSpeechSynthesizer()
     private let speechDelegate = SpeechDone()
+
+    private var isClosed: Bool { lock.withLock { closed } }
+    private var cancelled: Bool { isClosed || Task.isCancelled }
 
     init(endpoint: String?, model: String?, locale: Locale) {
         self.endpoint = (endpoint ?? LocalModel.defaultEndpoint).trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
@@ -72,24 +80,32 @@ final class LocalModel: RealtimeProvider {
             ]
         }
         self.voice = voice
-        Task { await self.prepare() }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.prepare()
+        }
+        lock.withLock { prepareTask = task }
     }
 
     private func prepare() async {
+        guard !cancelled else { return }
         // Is a model server there, and does it have the model?
         do {
             var request = URLRequest(url: URL(string: endpoint + "/models")!)
             request.timeoutInterval = 4
             let (data, response) = try await URLSession.shared.data(for: request)
+            guard !cancelled else { return }
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ToolError("HTTP error") }
             let ids = ((try? JSONSerialization.jsonObject(with: data)) as? JSON)?["data"] as? [JSON] ?? []
             let names = ids.compactMap { $0["id"] as? String }
             if !names.isEmpty && !names.contains(model) && !names.contains(model + ":latest") {
+                guard !cancelled else { return }
                 onEvent?(.error("The local server has no model \"\(model)\" (it has: \(names.prefix(6).joined(separator: ", "))). Pull it (ollama pull \(model)) or pick one under Set Model Id…"))
                 onEvent?(.closed(nil))
                 return
             }
         } catch {
+            guard !cancelled else { return }
             onEvent?(.error("No local model server at \(endpoint). Install Ollama (brew install ollama), start it (ollama serve) and pull a model (ollama pull \(LocalModel.defaultModel))."))
             onEvent?(.closed(nil))
             return
@@ -97,30 +113,64 @@ final class LocalModel: RealtimeProvider {
 
         // On-device speech recognition, downloading the language once.
         do {
+            guard !cancelled else { return }
             let transcriber = SpeechTranscriber(
                 locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [])
             if let install = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                guard !cancelled else { return }
                 onEvent?(.said("(Downloading the \(locale.identifier) speech model once…) "))
                 try await install.downloadAndInstall()
+                guard !cancelled else { return }
             }
-            analyzerFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+            let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+            guard !cancelled else { return }
             let (stream, continuation) = AsyncStream<AnalyzerInput>.makeStream()
-            input = continuation
             let analyzer = SpeechAnalyzer(modules: [transcriber])
-            self.analyzer = analyzer
+            let keep = lock.withLock { () -> Bool in
+                guard !closed else { return false }
+                self.analyzerFormat = format
+                self.input = continuation
+                self.analyzer = analyzer
+                return true
+            }
+            guard keep else {
+                continuation.finish()
+                return
+            }
             try await analyzer.start(inputSequence: stream)
-            listenTask = Task { [weak self] in
+            if cancelled {
+                continuation.finish()
+                await analyzer.cancelAndFinishNow()
+                return
+            }
+            let task = Task { [weak self] in
                 do {
                     for try await result in transcriber.results {
-                        self?.transcribed(String(result.text.characters), final: result.isFinal)
+                        guard let self, !self.isClosed else { return }
+                        self.transcribed(String(result.text.characters), final: result.isFinal)
                     }
+                } catch is CancellationError {
                 } catch {
-                    self?.onEvent?(.error("Speech recognition stopped: \(error.localizedDescription)"))
+                    guard let self, !self.isClosed else { return }
+                    self.onEvent?(.error("Speech recognition stopped: \(error.localizedDescription)"))
                 }
             }
+            let shouldCancel = lock.withLock { () -> Bool in
+                if closed { return true }
+                listenTask = task
+                return false
+            }
+            if shouldCancel {
+                task.cancel()
+                continuation.finish()
+                await analyzer.cancelAndFinishNow()
+                return
+            }
         } catch {
+            guard !cancelled else { return }
             onEvent?(.error("Speech recognition unavailable (\(error.localizedDescription)); you can still type."))
         }
+        guard !cancelled else { return }
         onEvent?(.ready)
     }
 
@@ -128,7 +178,8 @@ final class LocalModel: RealtimeProvider {
 
     func sendAudio(_ pcm16: Data) {
         // Half-duplex: while the Mac speaks, it does not listen to itself.
-        guard !speech.isSpeaking, let input, let target = analyzerFormat, pcm16.count >= 2 else { return }
+        let (input, target) = lock.withLock { (self.input, self.analyzerFormat) }
+        guard !speech.isSpeaking, let input, let target, pcm16.count >= 2 else { return }
         let frames = pcm16.count / 2
         guard
             let source = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: inputRate, channels: 1, interleaved: true),
@@ -196,6 +247,7 @@ final class LocalModel: RealtimeProvider {
     // MARK: The model
 
     private func userTurn(_ text: String) {
+        guard !isClosed else { return }
         if busy {
             queued.append(text)
             return
@@ -244,8 +296,9 @@ final class LocalModel: RealtimeProvider {
     }
 
     private func ask() {
+        guard !isClosed else { return }
         rounds += 1
-        guard rounds <= 15, !closed else {
+        guard rounds <= 15 else {
             finish("I stopped after many steps; tell me how to continue.")
             return
         }
@@ -271,7 +324,7 @@ final class LocalModel: RealtimeProvider {
     }
 
     private func answered(_ data: Data?, _ error: Error?) {
-        guard !closed else { return }
+        guard !isClosed else { return }
         guard let data, let json = (try? JSONSerialization.jsonObject(with: data)) as? JSON else {
             finish(nil, error: "The local model did not answer: \(error?.localizedDescription ?? "no data")")
             return
@@ -341,13 +394,28 @@ final class LocalModel: RealtimeProvider {
     }
 
     func close() {
-        work.async { [self] in
+        let (prep, listen, cont, analyzer) = lock.withLock {
+            () -> (Task<Void, Never>?, Task<Void, Never>?, AsyncStream<AnalyzerInput>.Continuation?, SpeechAnalyzer?) in
             closed = true
-            turnTimer?.cancel()
+            _onEvent = nil
+            let p = prepareTask
+            let l = listenTask
+            let c = input
+            let a = self.analyzer
+            prepareTask = nil
+            listenTask = nil
+            input = nil
+            self.analyzer = nil
+            return (p, l, c, a)
         }
-        listenTask?.cancel()
-        input?.finish()
+        prep?.cancel()
+        listen?.cancel()
+        cont?.finish()
         if let analyzer { Task { await analyzer.cancelAndFinishNow() } }
+        work.async { [weak self] in
+            self?.turnTimer?.cancel()
+            self?.turnTimer = nil
+        }
         speech.stopSpeaking(at: .immediate)
     }
 }

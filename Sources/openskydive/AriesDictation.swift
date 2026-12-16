@@ -24,10 +24,24 @@ extension Dictation: Dictating {}
 /// (SenseVoice, else Qwen3-ASR), the words come back as the speaker pauses,
 /// so the end is all but there when the mic is clicked off.
 final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @unchecked Sendable {
-    var onText: ((String) -> Void)?
-    var onSegment: ((String) -> Void)?
-    var onError: ((String) -> Void)?
-    private(set) var running = false
+    private var _onText: ((String) -> Void)?
+    private var _onSegment: ((String) -> Void)?
+    private var _onError: ((String) -> Void)?
+    var onText: ((String) -> Void)? {
+        get { lock.withLock { _onText } }
+        set { lock.withLock { _onText = newValue } }
+    }
+    var onSegment: ((String) -> Void)? {
+        get { lock.withLock { _onSegment } }
+        set { lock.withLock { _onSegment = newValue } }
+    }
+    var onError: ((String) -> Void)? {
+        get { lock.withLock { _onError } }
+        set { lock.withLock { _onError = newValue } }
+    }
+    private var _running = false
+    var running: Bool { lock.withLock { _running } }
+    private var micOpened = false
 
     private let url: URL
     private let token: String
@@ -81,27 +95,42 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
     }
 
     func start(locale: Locale, ready: @escaping (Error?) -> Void) {
-        guard !running else { return }
-        running = true
-        self.ready = ready
+        let canStart = lock.withLock { () -> Bool in
+            guard !_running else { return false }
+            _running = true
+            self.ready = ready
+            return true
+        }
+        guard canStart else { return }
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
-        self.session = session
         let socket = session.webSocketTask(with: url)
-        self.socket = socket
+        lock.withLock {
+            self.session = session
+            self.socket = socket
+        }
         socket.resume()
         send(["type": "hello", "protocolVersion": 1, "capabilities": [:] as JSON,
               "auth": ["kind": "localCredential", "token": token]])
         receive()
         request("speech/start", ["id": id, "engine": engine]) { [weak self] reply in
-            guard let self else { return }
+            guard let self, self.running else { return }
             if let error = reply["error"] as? String {
                 self.fail(ToolError(error))
                 return
             }
             do {
                 try self.openMic()
+                guard self.running else {
+                    self.closeMic()
+                    return
+                }
                 warn("dictation via Aries (\(self.engine))")
-                DispatchQueue.main.async { self.ready?(nil); self.ready = nil }
+                let readyCallback = self.lock.withLock { () -> ((Error?) -> Void)? in
+                    let cb = self.ready
+                    self.ready = nil
+                    return cb
+                }
+                DispatchQueue.main.async { readyCallback?(nil) }
             } catch {
                 self.fail(error)
             }
@@ -109,18 +138,27 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
     }
 
     private func fail(_ error: Error) {
+        let (wasRunning, readyCallback, errorCallback) = lock.withLock { () -> (Bool, ((Error?) -> Void)?, ((String) -> Void)?) in
+            let r = _running
+            let rc = ready
+            let ec = _onError
+            ready = nil
+            return (r, rc, ec)
+        }
+        closeMic()
         teardown()
+        guard wasRunning || readyCallback != nil else { return }
         DispatchQueue.main.async {
-            if let ready = self.ready {
-                self.ready = nil
-                ready(error)
+            if let readyCallback {
+                readyCallback(error)
             } else {
-                self.onError?(error.localizedDescription)
+                errorCallback?(error.localizedDescription)
             }
         }
     }
 
     private func openMic() throws {
+        guard running else { return }
         let mic = audio.inputNode
         let micFormat = mic.outputFormat(forBus: 0)
         guard micFormat.sampleRate > 0, micFormat.channelCount > 0 else { throw ToolError("No microphone input.") }
@@ -134,8 +172,14 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
             one.floatChannelData![0].update(from: first, count: Int(buffer.frameLength))
             self.feed(one)
         }
+        lock.withLock { micOpened = true }
         audio.prepare()
-        try audio.start()
+        do {
+            try audio.start()
+        } catch {
+            closeMic()
+            throw error
+        }
     }
 
     private func feed(_ buffer: AVAudioPCMBuffer) {
@@ -187,16 +231,33 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
     }
 
     private func closeMic() {
+        let shouldClose = lock.withLock { () -> Bool in
+            guard micOpened else { return false }
+            micOpened = false
+            return true
+        }
+        guard shouldClose else { return }
         audio.inputNode.removeTap(onBus: 0)
         audio.stop()
     }
 
     private func teardown() {
-        running = false
-        socket?.cancel(with: .normalClosure, reason: nil)
-        socket = nil
-        session?.invalidateAndCancel()
-        session = nil
+        closeMic()
+        let (sock, sess) = lock.withLock { () -> (URLSessionWebSocketTask?, URLSession?) in
+            _running = false
+            _onText = nil
+            _onSegment = nil
+            _onError = nil
+            ready = nil
+            waiting.removeAll()
+            let s = socket
+            let u = session
+            socket = nil
+            session = nil
+            return (s, u)
+        }
+        sock?.cancel(with: .normalClosure, reason: nil)
+        sess?.invalidateAndCancel()
     }
 
     // MARK: The service
@@ -211,14 +272,15 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
     }
 
     private func send(_ value: JSON) {
-        guard let socket, let data = try? JSONSerialization.data(withJSONObject: value),
+        guard let socket = lock.withLock({ self.socket }),
+            let data = try? JSONSerialization.data(withJSONObject: value),
             let text = String(data: data, encoding: .utf8)
         else { return }
         socket.send(.string(text)) { _ in }
     }
 
     private func receive() {
-        socket?.receive { [weak self] result in
+        lock.withLock { socket }?.receive { [weak self] result in
             guard let self else { return }
             switch result {
             case .failure(let error):
@@ -229,7 +291,7 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
                 {
                     self.handle(value)
                 }
-                self.receive()
+                if self.running { self.receive() }
             }
         }
     }
@@ -254,13 +316,14 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
         switch type {
         case "speech/text":
             let piece = payload["text"] as? String ?? ""
-            let streaming = onSegment != nil
-            lock.withLock {
+            let segmentCallback = lock.withLock { () -> ((String) -> Void)? in
+                let cb = _onSegment
                 // Streaming: the piece goes out now rather than piling up.
-                if !streaming { texts.append(piece) }
+                if cb == nil { texts.append(piece) }
                 partial = ""
+                return cb
             }
-            if streaming, !piece.isEmpty { DispatchQueue.main.async { self.onSegment?(piece) } }
+            if let segmentCallback, !piece.isEmpty { DispatchQueue.main.async { segmentCallback(piece) } }
         case "speech/partial":
             lock.withLock { partial = payload["text"] as? String ?? "" }
         case "speech/error":
@@ -270,6 +333,7 @@ final class AriesDictation: NSObject, Dictating, URLSessionWebSocketDelegate, @u
             return
         }
         let now = text
-        DispatchQueue.main.async { self.onText?(now) }
+        let textCallback = lock.withLock { _onText }
+        DispatchQueue.main.async { textCallback?(now) }
     }
 }
