@@ -267,16 +267,42 @@ final class Onboarding: NSObject {
         }
     }
 
+    /// The lists cleared of a stale OpenSkydive this run.
+    private var cleared: Set<String> = []
+
+    /// Clears what System Settings holds for OpenSkydive in one list, once a run.
+    ///
+    /// The list shows one row per bundle id, but macOS grants by signature: a
+    /// grant given to a copy signed otherwise (a development build, an older
+    /// install) shows switched on and does nothing for this one. Asked for
+    /// only while this copy isn't allowed, so there is nothing to lose, and
+    /// the row that comes back is this copy's, ready to switch on or drag in.
+    private func clearStale(_ service: String) {
+        guard let id = Bundle.main.bundleIdentifier, !cleared.contains(service) else { return }
+        cleared.insert(service)
+        let reset = Process()
+        reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        reset.arguments = ["reset", service, id]
+        reset.standardOutput = FileHandle.nullDevice
+        reset.standardError = FileHandle.nullDevice
+        guard (try? reset.run()) != nil else { return }
+        reset.waitUntilExit()
+        if reset.terminationStatus == 0 { warn("cleared the \(service) list's entry for \(id)") }
+    }
+
     private func openPane(_ step: Step) {
         // Asking once puts OpenSkydive in the list (switched off), so a
-        // toggle is enough even without dragging.
+        // toggle is enough even without dragging. A row left by a copy signed
+        // otherwise goes first: switched on, it would allow nothing.
         let anchor: String
         switch step {
         case .accessibility:
+            clearStale("Accessibility")
             let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: false] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(options)
             anchor = "Privacy_Accessibility"
         case .screen:
+            clearStale("ScreenCapture")
             _ = CGRequestScreenCaptureAccess()
             anchor = "Privacy_ScreenCapture"
         case .key, .done:
