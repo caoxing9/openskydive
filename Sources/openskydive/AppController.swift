@@ -137,7 +137,10 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
 
         let providers = NSMenuItem(title: L("Model", "模型"), action: nil, keyEquivalent: "")
         let sub = NSMenu()
-        for (id, title) in [("local", L("Local Model (no key)", "本地模型（无需密钥）")), ("gemini", "Gemini Live"), ("openai", "OpenAI Realtime")] {
+        for (id, title) in [
+            ("local", L("Local Model (no key)", "本地模型（无需密钥）")), ("gemini", "Gemini Live"), ("openai", "OpenAI Realtime"),
+            ("custom", L("OpenAI-Compatible Server", "OpenAI 兼容服务")),
+        ] {
             let entry = NSMenuItem(title: title, action: #selector(pickProvider(_:)), keyEquivalent: "")
             entry.representedObject = id
             entry.target = self
@@ -147,8 +150,11 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         providers.submenu = sub
         menu.addItem(providers)
 
-        if Settings.provider == "local" {
-            let server = NSMenuItem(title: L("Set Local Server…", "设置本地服务器…"), action: #selector(setServer), keyEquivalent: "")
+        let turnBased = Settings.provider == "local" || Settings.provider == "custom"
+        if turnBased {
+            let server = NSMenuItem(
+                title: Settings.provider == "local" ? L("Set Local Server…", "设置本地服务器…") : L("Set Server…", "设置服务器…"),
+                action: #selector(setServer), keyEquivalent: "")
             server.target = self
             menu.addItem(server)
             let lang = NSMenuItem(title: L("Speech Language", "语言"), action: nil, keyEquivalent: "")
@@ -162,7 +168,8 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
             }
             lang.submenu = langs
             menu.addItem(lang)
-        } else {
+        }
+        if Settings.keyed.contains(Settings.provider) {
             let key = NSMenuItem(title: L("Set API Key…", "设置 API 密钥…"), action: #selector(setKey), keyEquivalent: "")
             key.target = self
             menu.addItem(key)
@@ -450,11 +457,11 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
 
     @objc private func setKey() {
         let provider = Settings.provider
-        let name = provider == "openai" ? "OpenAI" : "Gemini"
+        let name = provider == "openai" ? "OpenAI" : provider == "custom" ? L("The server", "该服务") : "Gemini"
         KeyPrompt.ask(
             title: "\(name) API key",
             message: L("Kept in your login keychain. Live sessions are billed by \(name) to this key.", "保存在钥匙串里。实时会话由 \(name) 按这个密钥计费。"),
-            placeholder: provider == "openai" ? "sk-…" : L("Paste your Gemini API key", "粘贴 Gemini API 密钥"), secure: true
+            placeholder: provider == "gemini" ? L("Paste your Gemini API key", "粘贴 Gemini API 密钥") : "sk-…", secure: true
         ) { value in
             Keychain.set(provider, value)
             warn("\(provider) key \(value.isEmpty ? "cleared" : "saved")")
@@ -464,13 +471,25 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         let provider = Settings.provider
         let fallback =
             provider == "openai" ? OpenAIRealtime.defaultModel
-            : provider == "local" ? "qwen3-vl:30b" : GeminiLive.defaultModel
+            : provider == "local" ? "qwen3-vl:30b" : provider == "custom" ? "" : GeminiLive.defaultModel
         KeyPrompt.ask(
-            title: L("Model id", "模型 ID"), message: L("Leave empty for the default (\(fallback)).", "留空使用默认（\(fallback)）。"), placeholder: fallback,
+            title: L("Model id", "模型 ID"),
+            message: fallback.isEmpty
+                ? L("The model's id on the server, e.g. anthropic/claude-sonnet-4.5.", "服务上的模型 ID，例如 anthropic/claude-sonnet-4.5。")
+                : L("Leave empty for the default (\(fallback)).", "留空使用默认（\(fallback)）。"),
+            placeholder: fallback.isEmpty ? "anthropic/claude-sonnet-4.5" : fallback,
             value: Settings.model(for: provider) ?? "", secure: false
         ) { value in Settings.setModel(value, for: provider) }
     }
     @objc private func setServer() {
+        guard Settings.provider == "local" else {
+            KeyPrompt.ask(
+                title: L("Model server", "模型服务"),
+                message: L("Any OpenAI-compatible endpoint. OpenRouter: https://openrouter.ai/api/v1 · DeepSeek: https://api.deepseek.com/v1 · Anthropic: https://api.anthropic.com/v1.", "任意 OpenAI 兼容地址。OpenRouter：https://openrouter.ai/api/v1 · DeepSeek：https://api.deepseek.com/v1 · Anthropic：https://api.anthropic.com/v1。"),
+                placeholder: "https://openrouter.ai/api/v1", value: Settings.endpoint(for: "custom") ?? "", secure: false
+            ) { value in Settings.setEndpoint(value.isEmpty ? nil : value, for: "custom") }
+            return
+        }
         KeyPrompt.ask(
             title: L("Local model server", "本地模型服务器"),
             message: L("Any OpenAI-compatible endpoint. Ollama: http://localhost:11434/v1 · LM Studio: http://localhost:1234/v1.", "任意 OpenAI 兼容地址。Ollama：http://localhost:11434/v1 · LM Studio：http://localhost:1234/v1。"),

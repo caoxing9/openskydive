@@ -8,9 +8,13 @@ import Speech
 /// than streaming: a pause ends what you said, the model works through its
 /// tool calls, then answers aloud. Each turn carries the control outline as
 /// text, so small models can aim at names instead of pixels.
+///
+/// The same loop drives any other OpenAI-compatible server given a key
+/// (OpenRouter, DeepSeek, Anthropic's compatibility endpoint, vLLM…): only the
+/// model's side leaves the Mac, hearing and the voice stay on it.
 @available(macOS 26, *)
 final class LocalModel: RealtimeProvider {
-    var label: String { "Local · \(model)" }
+    var label: String { remote ? model : "Local · \(model)" }
     let inputRate: Double = 16_000
     let outputRate: Double = 24_000
     private var _onEvent: ((RealtimeEvent) -> Void)?
@@ -24,6 +28,13 @@ final class LocalModel: RealtimeProvider {
 
     private let endpoint: String
     private let model: String
+    private let key: String?
+    /// A server elsewhere (`custom`), not one on this Mac.
+    private let remote: Bool
+    private var who: String { remote ? "The model" : "The local model" }
+    /// Set once the server turns screenshots down (a text-only model): the
+    /// outline alone from then on.
+    private var textOnly = false
     private let locale: Locale
     private var instructions = ""
     private var tools: [JSON] = []
@@ -54,9 +65,11 @@ final class LocalModel: RealtimeProvider {
     private var isClosed: Bool { lock.withLock { closed } }
     private var cancelled: Bool { isClosed || Task.isCancelled }
 
-    init(endpoint: String?, model: String?, locale: Locale) {
-        self.endpoint = (endpoint ?? LocalModel.defaultEndpoint).trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
+    init(endpoint: String?, model: String?, key: String? = nil, remote: Bool = false, locale: Locale) {
+        self.endpoint = ModelServer.trim(endpoint ?? LocalModel.defaultEndpoint)
         self.model = model ?? LocalModel.defaultModel
+        self.key = key.flatMap { $0.isEmpty ? nil : $0 }
+        self.remote = remote
         self.locale = locale
         speech.delegate = speechDelegate
     }
@@ -90,25 +103,38 @@ final class LocalModel: RealtimeProvider {
     private func prepare() async {
         guard !cancelled else { return }
         // Is a model server there, and does it have the model?
-        do {
-            var request = URLRequest(url: URL(string: endpoint + "/models")!)
-            request.timeoutInterval = 4
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard !cancelled else { return }
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ToolError("HTTP error") }
-            let ids = ((try? JSONSerialization.jsonObject(with: data)) as? JSON)?["data"] as? [JSON] ?? []
-            let names = ids.compactMap { $0["id"] as? String }
-            if !names.isEmpty && !names.contains(model) && !names.contains(model + ":latest") {
+        if remote {
+            // A hosted server: reachable, and the key accepted. Its list
+            // can leave out aliases, so the model itself is left to the
+            // first request.
+            do {
+                _ = try await ModelServer.models(endpoint: endpoint, key: key)
+            } catch ModelServer.ListError.unreachable(let why) {
                 guard !cancelled else { return }
-                onEvent?(.error("The local server has no model \"\(model)\" (it has: \(names.prefix(6).joined(separator: ", "))). Pull it (ollama pull \(model)) or pick one under Set Model Id…"))
+                onEvent?(.error("No model server at \(endpoint) (\(why))."))
+                onEvent?(.closed(nil))
+                return
+            } catch ModelServer.ListError.rejected(let status) where status == 401 || status == 403 {
+                guard !cancelled else { return }
+                onEvent?(.error(key == nil ? "\(endpoint) needs an API key." : "\(endpoint) turned the API key down."))
+                onEvent?(.closed(nil))
+                return
+            } catch {}
+        } else {
+            do {
+                let names = try await ModelServer.models(endpoint: endpoint, key: key)
+                guard !cancelled else { return }
+                if !names.isEmpty && !names.contains(model) && !names.contains(model + ":latest") {
+                    onEvent?(.error("The local server has no model \"\(model)\" (it has: \(names.prefix(6).joined(separator: ", "))). Pull it (ollama pull \(model)) or pick one under Set Model Id…"))
+                    onEvent?(.closed(nil))
+                    return
+                }
+            } catch {
+                guard !cancelled else { return }
+                onEvent?(.error("No local model server at \(endpoint). Install Ollama (brew install ollama), start it (ollama serve) and pull a model (ollama pull \(LocalModel.defaultModel))."))
                 onEvent?(.closed(nil))
                 return
             }
-        } catch {
-            guard !cancelled else { return }
-            onEvent?(.error("No local model server at \(endpoint). Install Ollama (brew install ollama), start it (ollama serve) and pull a model (ollama pull \(LocalModel.defaultModel))."))
-            onEvent?(.closed(nil))
-            return
         }
 
         // On-device speech recognition, downloading the language once.
@@ -273,7 +299,7 @@ final class LocalModel: RealtimeProvider {
         lock.lock()
         let frame = latestFrame
         lock.unlock()
-        guard withFrame, let frame else { return ["role": role, "content": text] }
+        guard withFrame, !textOnly, let frame else { return ["role": role, "content": text] }
         // Only the newest screenshot stays in the history.
         for i in history.indices {
             if let parts = history[i]["content"] as? [JSON] {
@@ -288,6 +314,19 @@ final class LocalModel: RealtimeProvider {
                 ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64,\(frame.base64EncodedString())"]],
             ],
         ]
+    }
+
+    private func sentImage() -> Bool {
+        history.contains { $0["content"] is [JSON] }
+    }
+
+    /// Turns the screenshots already in the history back into their text.
+    private func dropImages() {
+        for i in history.indices {
+            if let parts = history[i]["content"] as? [JSON] {
+                history[i]["content"] = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+            }
+        }
     }
 
     private func outline() -> String {
@@ -313,7 +352,10 @@ final class LocalModel: RealtimeProvider {
             "stream": false,
             "temperature": 0.2,
         ]
-        var request = URLRequest(url: URL(string: endpoint + "/chat/completions")!)
+        guard var request = ModelServer.request(endpoint, "/chat/completions", key: key) else {
+            finish(nil, error: "\(endpoint) is not a server address.")
+            return
+        }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 180
@@ -326,15 +368,25 @@ final class LocalModel: RealtimeProvider {
     private func answered(_ data: Data?, _ error: Error?) {
         guard !isClosed else { return }
         guard let data, let json = (try? JSONSerialization.jsonObject(with: data)) as? JSON else {
-            finish(nil, error: "The local model did not answer: \(error?.localizedDescription ?? "no data")")
+            finish(nil, error: "\(who) did not answer: \(error?.localizedDescription ?? "no data")")
             return
         }
-        if let err = json["error"] as? JSON {
-            finish(nil, error: "Local model: \(err["message"] as? String ?? "\(err)")")
+        if let err = (json["error"] as? JSON) ?? (json["error"] as? String).map({ ["message": $0] }) {
+            let text = err["message"] as? String ?? "\(err)"
+            // A text-only model (DeepSeek's, many local ones) turns the
+            // screenshot down: go on with the outline alone.
+            if !textOnly, sentImage(), text.range(of: "image|vision|multimodal|content type|unsupported", options: [.regularExpression, .caseInsensitive]) != nil {
+                textOnly = true
+                dropImages()
+                rounds -= 1
+                ask()
+                return
+            }
+            finish(nil, error: "\(who): \(text)")
             return
         }
         guard let choice = (json["choices"] as? [JSON])?.first, let message = choice["message"] as? JSON else {
-            finish(nil, error: "Local model: unexpected answer.")
+            finish(nil, error: "\(who): unexpected answer.")
             return
         }
         var assistant: JSON = ["role": "assistant", "content": message["content"] as? String ?? ""]
@@ -421,3 +473,54 @@ final class LocalModel: RealtimeProvider {
 }
 
 private final class SpeechDone: NSObject, AVSpeechSynthesizerDelegate {}
+
+/// An OpenAI-compatible model server: a local one (Ollama, LM Studio…) or a
+/// hosted one (OpenRouter, DeepSeek, Anthropic…).
+enum ModelServer {
+    static func trim(_ endpoint: String) -> String {
+        endpoint.trimmingCharacters(in: CharacterSet(charactersIn: "/ \n"))
+    }
+
+    /// A request to the server, with the key when there is one. Anthropic's
+    /// own routes (its model list) take the key in their own header.
+    static func request(_ endpoint: String, _ path: String, key: String?) -> URLRequest? {
+        guard let url = URL(string: trim(endpoint) + path), url.scheme == "http" || url.scheme == "https" else {
+            return nil
+        }
+        var request = URLRequest(url: url)
+        if let key, !key.isEmpty {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            if url.host?.hasSuffix("anthropic.com") == true {
+                request.setValue(key, forHTTPHeaderField: "x-api-key")
+                request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            }
+        }
+        return request
+    }
+
+    enum ListError: Error {
+        case unreachable(String)
+        case rejected(Int)
+        case unreadable
+    }
+
+    /// The model ids the server offers (`GET /models`), sorted.
+    static func models(endpoint: String, key: String?) async throws -> [String] {
+        guard var request = request(endpoint, "/models", key: key) else { throw ListError.unreachable("not a URL") }
+        request.timeoutInterval = 6
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await URLSession.shared.data(for: request)
+        } catch {
+            throw ListError.unreachable(error.localizedDescription)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { throw ListError.rejected(status) }
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { throw ListError.unreadable }
+        // OpenAI's shape is `data`; Ollama's own `/api/tags` would be `models`.
+        let items: [JSON] = (json["data"] as? [JSON]) ?? (json["models"] as? [JSON]) ?? []
+        let ids: [String] = items.compactMap { item in (item["id"] as? String) ?? (item["name"] as? String) }
+        return Array(Set(ids)).sorted()
+    }
+}

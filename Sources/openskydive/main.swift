@@ -75,7 +75,7 @@ if arguments.contains("--help") || arguments.contains("-h") {
                                    (⌃⌥Space; a local model, Gemini Live or OpenAI Realtime).
           openskydive config       The settings as JSON; `config set <name> <value>`,
                                    `config key <provider>` (the key on stdin).
-          openskydive probe <local|gemini|openai> [text]
+          openskydive probe <local|custom|gemini|openai> [text]
                                    One text-only round with a live model, to check a key.
           openskydive --no-overlay Run without the on-screen cursor and border.
 

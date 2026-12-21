@@ -26,7 +26,7 @@ and a pointer of its own glides across your screen doing it while the model talk
 
 ## Why OpenSkydive
 
-- **Bring your own model.** Gemini Live or OpenAI Realtime with your own key, or fully local with Ollama / LM Studio. No subscription lock-in, no cloud of ours — there is none.
+- **Bring your own model.** Gemini Live or OpenAI Realtime with your own key, any OpenAI-compatible server (OpenRouter, DeepSeek, Anthropic…), or fully local with Ollama / LM Studio. No subscription lock-in, no cloud of ours — there is none.
 - **Every agent, not one app.** The same engine is an MCP server: Claude Code, Codex, Gemini CLI, Cursor, Aries and any MCP client get `observe`, `act`, `click`, `type`… on your Mac.
 - **Fast.** Reads the macOS Accessibility tree in tens of milliseconds and aims at names (`"Save"`, `button:Send`) instead of guessing pixels; runs many steps per round trip; waits for the UI to settle instead of sleeping.
 - **It doesn't take your mouse or keyboard.** Its own arrow glides to each target; clicks press the control through Accessibility or go straight to the app's window; text is written into the field through Accessibility, or sent to that app alone, so you can keep typing elsewhere; desktop icons are placed by Finder. Password fields are never read. Only the Dock, the menu bar and open menus borrow the real pointer, for an instant.
@@ -37,7 +37,7 @@ and a pointer of its own glides across your screen doing it while the model talk
 |  | OpenSkydive | OpenAI Skydive | Screenshot-loop computer use |
 | --- | --- | --- | --- |
 | Open source | ✅ MIT | ❌ | varies |
-| Models | Gemini Live, OpenAI Realtime, local | OpenAI only | one vendor |
+| Models | Gemini Live, OpenAI Realtime, any OpenAI-compatible server, local | OpenAI only | one vendor |
 | Usable by other agents (MCP) | ✅ | ❌ | rarely |
 | Targets | Accessibility names, then pixels | pixels + AX | pixels |
 | Steps per model round trip | many (`act`) | one | one |
@@ -140,6 +140,20 @@ ollama pull qwen3-vl:30b
 
 Pick **Model → Local Model** in the menu bar. Apple's on-device speech recognition hears you, the local model decides, the system voice answers, and nothing leaves your Mac. **Set Local Server…** points at LM Studio, llama.cpp or mlx-lm instead.
 
+### Any other model
+
+**Model → OpenAI-Compatible Server** runs the same turn-based loop against any hosted OpenAI-compatible server: OpenRouter (`https://openrouter.ai/api/v1`), DeepSeek (`https://api.deepseek.com/v1`), Anthropic (`https://api.anthropic.com/v1`), vLLM and the like. Set its server, key and model id in the menu, or:
+
+```sh
+openskydive config set provider custom
+openskydive config set endpoint.custom https://openrouter.ai/api/v1
+openskydive config set model.custom anthropic/claude-sonnet-4.5
+printf %s "$OPENROUTER_API_KEY" | openskydive config key custom
+openskydive config models custom   # the ids the server offers
+```
+
+Hearing and the voice stay on your Mac; only the model's turns go to the server. A text-only model gets the control outline without screenshots.
+
 ## Options
 
 - `--no-overlay` / `OPENSKYDIVE_OVERLAY=0` — no click ripples.
@@ -148,7 +162,7 @@ Pick **Model → Local Model** in the menu bar. Apple's on-device speech recogni
 - `OPENSKYDIVE_PREVIEW_REPLIES="a|b"` — show the capsule, status line and replies without a session, to look at the UI.
 - `open openskydive://toggle` (or `start`, `stop`) — bring up or put away the capsule from another app or a script; Aries's sidebar button uses it.
 - `OPENSKYDIVE_MAX_EDGE` — screenshot size (default 1280).
-- `openskydive probe <gemini|openai|local> "text"` — one round with a provider, to check a key.
+- `openskydive probe <gemini|openai|local|custom> "text"` — one round with a provider, to check a key.
 - `openskydive setup-preview <dir> [en|zh]` — renders the setup guide to PNGs.
 
 ## Roadmap

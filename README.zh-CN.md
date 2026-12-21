@@ -25,7 +25,7 @@
 
 ## 为什么用 OpenSkydive
 
-- **模型自己选**：Gemini Live 或 OpenAI Realtime，用你自己的密钥；也可以用 Ollama / LM Studio 完全本地运行。没有我们的云服务，也不需要订阅。
+- **模型自己选**：Gemini Live 或 OpenAI Realtime，用你自己的密钥；也可以接任意 OpenAI 兼容服务（OpenRouter、DeepSeek、Anthropic…），或用 Ollama / LM Studio 完全本地运行。没有我们的云服务，也不需要订阅。
 - **所有 Agent 都能用**：同一个引擎就是 MCP 服务，Claude Code、Codex、Gemini CLI、Cursor、Aries 等都能直接调用 `observe`、`act`、`click`、`type`……
 - **快**：几十毫秒读完 macOS 辅助功能树，按名字（"保存"、`button:发送`）定位，不靠猜像素；一次往返执行多步；等界面稳定，而不是固定等待。
 - **不抢鼠标和键盘**：它有自己的箭头，滑到每个目标；点击通过辅助功能直接按下控件，或直接发给应用窗口；文字通过辅助功能直接写进输入框，或只发给那个应用，你可以同时在别处打字；桌面图标由 Finder 摆放。密码框的内容从不读取。只有程序坞、菜单栏和展开的菜单会借一下真鼠标，用完立刻放回。

@@ -108,10 +108,25 @@ enum Settings {
         defaults.set(model, forKey: "model.\(provider)")
     }
 
+    /// Every live model: two realtime ones, a local server, and any other
+    /// OpenAI-compatible server (`custom`, with its key).
+    static let providers = ["gemini", "openai", "local", "custom"]
+    /// The ones that take a key from the keychain.
+    static let keyed = ["gemini", "openai", "custom"]
+
     /// The local model server (OpenAI-compatible).
     static var localEndpoint: String? {
-        get { defaults.string(forKey: "endpoint.local").flatMap { $0.isEmpty ? nil : $0 } }
-        set { defaults.set(newValue, forKey: "endpoint.local") }
+        get { endpoint(for: "local") }
+        set { setEndpoint(newValue, for: "local") }
+    }
+
+    /// The server of `local` or `custom` (OpenAI-compatible, ending in /v1).
+    static func endpoint(for provider: String) -> String? {
+        defaults.string(forKey: "endpoint.\(provider)").flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    static func setEndpoint(_ endpoint: String?, for provider: String) {
+        defaults.set(endpoint.map(ModelServer.trim), forKey: "endpoint.\(provider)")
     }
 
     /// The language spoken to the local model: Chinese when the Mac lists
@@ -134,6 +149,10 @@ enum Settings {
         case "local":
             if #available(macOS 26, *) { return true }
             return false
+        case "custom":
+            // The key is optional: a self-hosted server may take none.
+            guard #available(macOS 26, *) else { return false }
+            return endpoint(for: provider) != nil && model(for: provider) != nil
         case "openai":
             return Keychain.has(provider) || !(env["OPENAI_API_KEY"] ?? "").isEmpty
         default:
@@ -150,7 +169,11 @@ enum Settings {
         switch provider {
         case "local":
             guard #available(macOS 26, *) else { return nil }
-            return LocalModel(endpoint: localEndpoint, model: model, locale: speechLocale)
+            return LocalModel(endpoint: localEndpoint, model: model, key: apiKey(for: provider), locale: speechLocale)
+        case "custom":
+            guard #available(macOS 26, *), let endpoint = endpoint(for: provider), let model else { return nil }
+            return LocalModel(
+                endpoint: endpoint, model: model, key: apiKey(for: provider), remote: true, locale: speechLocale)
         case "openai":
             return apiKey(for: provider).map { OpenAIRealtime(key: $0, model: model) }
         default:
@@ -165,6 +188,7 @@ enum Settings {
         switch provider {
         case "gemini": return env["GEMINI_API_KEY"] ?? env["GOOGLE_API_KEY"]
         case "openai": return env["OPENAI_API_KEY"]
+        case "custom": return env["OPENAI_COMPATIBLE_API_KEY"]
         default: return nil
         }
     }
