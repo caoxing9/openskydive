@@ -108,9 +108,10 @@ enum Settings {
         defaults.set(model, forKey: "model.\(provider)")
     }
 
-    /// Every live model: two realtime ones, a local server, and any other
-    /// OpenAI-compatible server (`custom`, with its key).
-    static let providers = ["gemini", "openai", "local", "custom"]
+    /// Every live model: two realtime ones, a local server, any other
+    /// OpenAI-compatible server (`custom`, with its key), and the person's own
+    /// Codex CLI (`codex`, their ChatGPT plan).
+    static let providers = ["gemini", "openai", "local", "custom", "codex"]
     /// The ones that take a key from the keychain.
     static let keyed = ["gemini", "openai", "custom"]
 
@@ -149,6 +150,9 @@ enum Settings {
         case "local":
             if #available(macOS 26, *) { return true }
             return false
+        case "codex":
+            guard #available(macOS 26, *) else { return false }
+            return CodexCLI.find() != nil
         case "custom":
             // The key is optional: a self-hosted server may take none.
             guard #available(macOS 26, *) else { return false }
@@ -170,6 +174,9 @@ enum Settings {
         case "local":
             guard #available(macOS 26, *) else { return nil }
             return LocalModel(endpoint: localEndpoint, model: model, key: apiKey(for: provider), locale: speechLocale)
+        case "codex":
+            guard #available(macOS 26, *) else { return nil }
+            return LocalModel(codexModel: model, locale: speechLocale)
         case "custom":
             guard #available(macOS 26, *), let endpoint = endpoint(for: provider), let model else { return nil }
             return LocalModel(

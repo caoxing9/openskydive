@@ -140,6 +140,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         for (id, title) in [
             ("local", L("Local Model (no key)", "本地模型（无需密钥）")), ("gemini", "Gemini Live"), ("openai", "OpenAI Realtime"),
             ("custom", L("OpenAI-Compatible Server", "OpenAI 兼容服务")),
+            ("codex", L("Codex (ChatGPT Account)", "Codex（ChatGPT 账号）")),
         ] {
             let entry = NSMenuItem(title: title, action: #selector(pickProvider(_:)), keyEquivalent: "")
             entry.representedObject = id
@@ -150,13 +151,15 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         providers.submenu = sub
         menu.addItem(providers)
 
-        let turnBased = Settings.provider == "local" || Settings.provider == "custom"
-        if turnBased {
+        let turnBased = ["local", "custom", "codex"].contains(Settings.provider)
+        if Settings.provider == "local" || Settings.provider == "custom" {
             let server = NSMenuItem(
                 title: Settings.provider == "local" ? L("Set Local Server…", "设置本地服务器…") : L("Set Server…", "设置服务器…"),
                 action: #selector(setServer), keyEquivalent: "")
             server.target = self
             menu.addItem(server)
+        }
+        if turnBased {
             let lang = NSMenuItem(title: L("Speech Language", "语言"), action: nil, keyEquivalent: "")
             let langs = NSMenu()
             for (id, title) in [("zh_CN", "中文"), ("en_US", "English")] {
@@ -471,7 +474,7 @@ final class AppController: NSObject, NSTextFieldDelegate, NSApplicationDelegate 
         let provider = Settings.provider
         let fallback =
             provider == "openai" ? OpenAIRealtime.defaultModel
-            : provider == "local" ? "qwen3-vl:30b" : provider == "custom" ? "" : GeminiLive.defaultModel
+            : provider == "local" ? "qwen3-vl:30b" : provider == "custom" || provider == "codex" ? "" : GeminiLive.defaultModel
         KeyPrompt.ask(
             title: L("Model id", "模型 ID"),
             message: fallback.isEmpty

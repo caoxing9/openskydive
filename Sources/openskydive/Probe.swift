@@ -1,6 +1,6 @@
 import Foundation
 
-/// `openskydive probe <local|custom|gemini|openai> [text]`: one text-only round with a
+/// `openskydive probe <local|custom|codex|gemini|openai> [text]`: one text-only round with a
 /// live model, printing every event — to check a key and the protocol
 /// without a microphone or the menu bar app.
 enum Probe {
@@ -10,7 +10,9 @@ enum Probe {
             ? "Say hello in five words, then call observe once and tell me which app is in front."
             : args.dropFirst().joined(separator: " ")
         guard let live = Settings.makeProvider(provider) else {
-            if provider == "custom" {
+            if provider == "codex" {
+                print(CodexCLI.find() == nil ? CodexCLI.installHint : "Codex needs macOS 26.")
+            } else if provider == "custom" {
                 print("No custom server: openskydive config set endpoint.custom <url> and model.custom <id> (needs macOS 26).")
             } else {
                 print("No \(provider) key: set it in the app's menu or export \(provider == "openai" ? "OPENAI_API_KEY" : "GEMINI_API_KEY").")
@@ -36,7 +38,7 @@ enum Probe {
             case .turnDone:
                 turns += 1
                 print("[turn done]")
-                if turns >= (provider == "local" || provider == "custom" ? 1 : 2) { done.signal() }
+                if turns >= (["local", "custom", "codex"].contains(provider) ? 1 : 2) { done.signal() }
             case .error(let m): print("[error] \(m)")
             case .closed(let r):
                 print("[closed] \(r ?? "")")

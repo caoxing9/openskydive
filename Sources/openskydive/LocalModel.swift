@@ -12,9 +12,15 @@ import Speech
 /// The same loop drives any other OpenAI-compatible server given a key
 /// (OpenRouter, DeepSeek, Anthropic's compatibility endpoint, vLLM…): only the
 /// model's side leaves the Mac, hearing and the voice stay on it.
+///
+/// With `codex`, the person's own Codex CLI is the model instead (their
+/// ChatGPT plan, no key): see `CodexBrain`.
 @available(macOS 26, *)
 final class LocalModel: RealtimeProvider {
-    var label: String { remote ? model : "Local · \(model)" }
+    var label: String {
+        if codex != nil { return "Codex · " + (model.isEmpty ? L("default", "默认") : model) }
+        return remote ? model : "Local · \(model)"
+    }
     let inputRate: Double = 16_000
     let outputRate: Double = 24_000
     private var _onEvent: ((RealtimeEvent) -> Void)?
@@ -32,6 +38,9 @@ final class LocalModel: RealtimeProvider {
     /// A server elsewhere (`custom`), not one on this Mac.
     private let remote: Bool
     private var who: String { remote ? "The model" : "The local model" }
+    /// Codex as the model: one thread for the session, driven on `work`.
+    private var codex: CodexBrain?
+    private var rawTools: [JSON] = []
     /// Set once the server turns screenshots down (a text-only model): the
     /// outline alone from then on.
     private var textOnly = false
@@ -74,6 +83,24 @@ final class LocalModel: RealtimeProvider {
         speech.delegate = speechDelegate
     }
 
+    /// The person's Codex CLI as the model; `model` nil for Codex's default.
+    convenience init(codexModel model: String?, locale: Locale) {
+        self.init(endpoint: nil, model: model ?? "", remote: true, locale: locale)
+        let brain = CodexBrain(model: model, queue: work)
+        brain.onToolCall = { [weak self] id, name, args in
+            guard let self, !self.isClosed else { return }
+            self.pendingCalls.insert(id)
+            self.onEvent?(.toolCall(id: id, name: name, args: args))
+        }
+        brain.onSaid = { [weak self] text in self?.onEvent?(.said(LocalModel.clean(text) + " ")) }
+        brain.onDone = { [weak self] reply, error in
+            guard let self, !self.isClosed else { return }
+            self.pendingCalls.removeAll()
+            self.finish(reply.map(LocalModel.clean), error: error)
+        }
+        codex = brain
+    }
+
     func connect(instructions: String, tools: [JSON], voice: Bool) {
         self.instructions =
             instructions + """
@@ -82,6 +109,7 @@ final class LocalModel: RealtimeProvider {
                 usually a screenshot. Aim at ids or visible text from the outline; avoid pixel coordinates. \
                 Keep spoken answers to one or two short sentences.
                 """
+        self.rawTools = tools
         self.tools = tools.map { tool in
             [
                 "type": "function",
@@ -103,7 +131,19 @@ final class LocalModel: RealtimeProvider {
     private func prepare() async {
         guard !cancelled else { return }
         // Is a model server there, and does it have the model?
-        if remote {
+        if let codex {
+            let why: String? = await withCheckedContinuation { done in
+                work.async { [self] in
+                    codex.start(instructions: instructions, tools: rawTools) { done.resume(returning: $0) }
+                }
+            }
+            if let why {
+                guard !cancelled else { return }
+                onEvent?(.error(why))
+                onEvent?(.closed(nil))
+                return
+            }
+        } else if remote {
             // A hosted server: reachable, and the key accepted. Its list
             // can leave out aliases, so the model itself is left to the
             // first request.
@@ -281,12 +321,21 @@ final class LocalModel: RealtimeProvider {
         busy = true
         rounds = 0
         if speech.isSpeaking { speech.stopSpeaking(at: .immediate) }
+        if let codex {
+            codex.ask(text + "\n\n" + outline(), frame: lock.withLock { latestFrame })
+            return
+        }
         history.append(message(role: "user", text: text + "\n\n" + outline(), withFrame: true))
         ask()
     }
 
     func sendToolResult(id: String, name: String, output: String) {
         work.async { [self] in
+            if let codex {
+                pendingCalls.remove(id)
+                codex.result(id: id, output: output, frame: lock.withLock { latestFrame })
+                return
+            }
             history.append(["role": "tool", "tool_call_id": id, "content": output])
             pendingCalls.remove(id)
             guard pendingCalls.isEmpty else { return }
@@ -467,6 +516,7 @@ final class LocalModel: RealtimeProvider {
         work.async { [weak self] in
             self?.turnTimer?.cancel()
             self?.turnTimer = nil
+            self?.codex?.close()
         }
         speech.stopSpeaking(at: .immediate)
     }

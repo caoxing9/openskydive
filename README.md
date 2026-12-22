@@ -26,7 +26,7 @@ and a pointer of its own glides across your screen doing it while the model talk
 
 ## Why OpenSkydive
 
-- **Bring your own model.** Gemini Live or OpenAI Realtime with your own key, any OpenAI-compatible server (OpenRouter, DeepSeek, Anthropic…), or fully local with Ollama / LM Studio. No subscription lock-in, no cloud of ours — there is none.
+- **Bring your own model.** Gemini Live or OpenAI Realtime with your own key, any OpenAI-compatible server (OpenRouter, DeepSeek, Anthropic…), your ChatGPT plan through Codex, or fully local with Ollama / LM Studio. No subscription lock-in, no cloud of ours — there is none.
 - **Every agent, not one app.** The same engine is an MCP server: Claude Code, Codex, Gemini CLI, Cursor, Aries and any MCP client get `observe`, `act`, `click`, `type`… on your Mac.
 - **Fast.** Reads the macOS Accessibility tree in tens of milliseconds and aims at names (`"Save"`, `button:Send`) instead of guessing pixels; runs many steps per round trip; waits for the UI to settle instead of sleeping.
 - **It doesn't take your mouse or keyboard.** Its own arrow glides to each target; clicks press the control through Accessibility or go straight to the app's window; text is written into the field through Accessibility, or sent to that app alone, so you can keep typing elsewhere; desktop icons are placed by Finder. Password fields are never read. Only the Dock, the menu bar and open menus borrow the real pointer, for an instant.
@@ -37,7 +37,7 @@ and a pointer of its own glides across your screen doing it while the model talk
 |  | OpenSkydive | OpenAI Skydive | Screenshot-loop computer use |
 | --- | --- | --- | --- |
 | Open source | ✅ MIT | ❌ | varies |
-| Models | Gemini Live, OpenAI Realtime, any OpenAI-compatible server, local | OpenAI only | one vendor |
+| Models | Gemini Live, OpenAI Realtime, any OpenAI-compatible server, ChatGPT plan via Codex, local | OpenAI only | one vendor |
 | Usable by other agents (MCP) | ✅ | ❌ | rarely |
 | Targets | Accessibility names, then pixels | pixels + AX | pixels |
 | Steps per model round trip | many (`act`) | one | one |
@@ -154,6 +154,12 @@ openskydive config models custom   # the ids the server offers
 
 Hearing and the voice stay on your Mac; only the model's turns go to the server. A text-only model gets the control outline without screenshots.
 
+### Your ChatGPT plan, through Codex
+
+**Model → Codex (ChatGPT Account)** uses the Codex CLI you already signed in to (`codex login`, or the one inside the ChatGPT or Codex app): no API key. As [Freefall](https://github.com/walidboulanouar/freefall) does, OpenSkydive runs `codex app-server` locked down — empty working folder, read-only sandbox, no approvals, a thread that is not saved, and its shell, browser, web search, plugins and every MCP server off (it checks the running Codex reports none on) — so the only thing the model can do is call OpenSkydive's own tools. It never reads Codex's credentials. One thread lasts the session, so it remembers what you said. `openskydive config models codex` lists what your plan offers; `OPENSKYDIVE_CODEX_BIN` points at a Codex elsewhere.
+
+Claude subscriptions are not offered: Anthropic's terms do not let other apps route requests through a Claude plan. Use an Anthropic API key under **OpenAI-Compatible Server** instead.
+
 ## Options
 
 - `--no-overlay` / `OPENSKYDIVE_OVERLAY=0` — no click ripples.
@@ -162,7 +168,7 @@ Hearing and the voice stay on your Mac; only the model's turns go to the server.
 - `OPENSKYDIVE_PREVIEW_REPLIES="a|b"` — show the capsule, status line and replies without a session, to look at the UI.
 - `open openskydive://toggle` (or `start`, `stop`) — bring up or put away the capsule from another app or a script; Aries's sidebar button uses it.
 - `OPENSKYDIVE_MAX_EDGE` — screenshot size (default 1280).
-- `openskydive probe <gemini|openai|local|custom> "text"` — one round with a provider, to check a key.
+- `openskydive probe <gemini|openai|local|custom|codex> "text"` — one round with a provider, to check a key.
 - `openskydive setup-preview <dir> [en|zh]` — renders the setup guide to PNGs.
 
 ## Roadmap

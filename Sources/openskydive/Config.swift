@@ -22,7 +22,7 @@ enum Host {
 ///   openskydive config                      JSON of the settings (keys as set or not)
 ///   openskydive config set provider gemini  provider, voice, model.<provider>, endpoint.<local|custom>
 ///   openskydive config key gemini           stores the key read from stdin; empty removes it
-///   openskydive config models local         JSON of the model ids the local or custom server offers
+///   openskydive config models local         JSON of the model ids the local or custom server (or Codex) offers
 enum ConfigCommand {
     static func run(_ args: [String]) -> Never {
         switch args.first {
@@ -80,6 +80,7 @@ enum ConfigCommand {
                 "local": Settings.endpoint(for: "local") ?? "",
                 "custom": Settings.endpoint(for: "custom") ?? "",
             ],
+            "codex": CodexCLI.find() != nil,
             "version": Version.string,
         ]
         let data = (try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys])) ?? Data("{}".utf8)
@@ -89,6 +90,7 @@ enum ConfigCommand {
     /// Prints `{"models": [...]}`: what the server of `local` or `custom`
     /// offers, asked with its key. Fails with the reason on stderr.
     private static func models(_ provider: String) -> Never {
+        if provider == "codex" { codexModels() }
         guard provider == "local" || provider == "custom" else { fail("\(provider) has no model list") }
         guard let endpoint = provider == "local" ? (Settings.localEndpoint ?? "http://localhost:11434/v1") : Settings.endpoint(for: provider)
         else { fail("no server address yet") }
@@ -117,6 +119,25 @@ enum ConfigCommand {
             fail("the server answered \(status) for its model list")
         default:
             fail("the server's model list could not be read")
+        }
+    }
+
+    /// The models the person's ChatGPT plan offers through their Codex CLI, Codex's default first.
+    private static func codexModels() -> Never {
+        let done = DispatchSemaphore(value: 0)
+        let box = Locked<Outcome<[String]>?>(nil)
+        CodexClient.models { result in
+            box.value = result
+            done.signal()
+        }
+        if done.wait(timeout: .now() + 45) == .timedOut { fail("Codex did not answer") }
+        switch box.value {
+        case .success(let ids):
+            let data = (try? JSONSerialization.data(withJSONObject: ["models": ids], options: [.sortedKeys])) ?? Data()
+            print(String(decoding: data, as: UTF8.self))
+            exit(0)
+        case .failure(let why): fail(why)
+        case nil: fail("Codex did not answer")
         }
     }
 
