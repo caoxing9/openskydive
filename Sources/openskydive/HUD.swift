@@ -498,6 +498,9 @@ final class HUD: NSObject, NSTextFieldDelegate {
         case .ended:
             stopTimers()
             field.placeholderString = L("Session ended", "会话已结束")
+            // Nothing is coming: no "Thinking…" left hanging under it.
+            unheard?.cancel()
+            think(false)
             listening(false)
             mic.contentTintColor = .tertiaryLabelColor
             working(false)
@@ -546,6 +549,7 @@ final class HUD: NSObject, NSTextFieldDelegate {
             status(text)
         case "error":
             lastWho = "error"
+            if !busy { think(false) }
             showCaption(text, color: .systemRed)
             fadeCaption(after: 8)
         default:
