@@ -2,8 +2,8 @@ import AppKit
 
 /// Setting up, the way Skydive does it: a window that says what the app
 /// needs, one card per permission that turns to "Done ✓" by itself, and —
-/// while System Settings is open at the right list — a bar docked to the
-/// bottom of its window with the app to drag up into that list. Then a page
+/// while System Settings is open at the right list — a small card under it
+/// with the app as a tile to drag up into that list. Then a page
 /// for the model key, and the first session starts.
 final class Onboarding: NSObject, NSWindowDelegate {
     static let shared = Onboarding()
@@ -24,6 +24,8 @@ final class Onboarding: NSObject, NSWindowDelegate {
     private let dock = DragDock()
     /// The list the bar is up for.
     private var docked: Step?
+    /// Whether both grants were missing: the bar then has a dot for each.
+    private var both = false
 
     // Permissions page.
     private let permissions = NSView()
@@ -114,7 +116,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
                        typed: L("Look up how Jalen Green played tonight, then open his highlights on YouTube and put the best one in full screen",
                                 "看看杰伦格林今天的表现，然后去 YouTube 打开他的集锦，挑最好看的一个全屏播放，顺便把比分发给我"),
                        backdrop: NSColor(red: 0.2, green: 0.22, blue: 0.27, alpha: 1))
-        if let bar = dock.preview(for: L("Screen Recording", "屏幕录制"), width: 700) { write(bar, "setup-drag-bar") }
+        write(dock.preview(for: .screen, of: 2), "setup-drag-bar")
     }
 
     // MARK: Building
@@ -292,9 +294,10 @@ final class Onboarding: NSObject, NSWindowDelegate {
         next.isEnabled = ax && screen
         next.title = now == .done ? L("Done", "完成") : L("Continue", "继续")
 
+        if !ax && !screen { both = true }
         if page == 0, let waiting {
             if opened != waiting { openPane(waiting) }
-            dock.show(for: waiting == .accessibility ? L("Accessibility", "辅助功能") : L("Screen Recording", "屏幕录制"))
+            dock.show(for: waiting == .accessibility ? .accessibility : .screen, of: both ? 2 : 1)
         } else {
             dock.hide()
         }
@@ -347,6 +350,7 @@ final class Onboarding: NSObject, NSWindowDelegate {
             return
         }
         opened = step
+        dock.reopen()
         clearStale(service) { [weak self] in
             guard let self, self.isOpen else { return }
             switch step {
@@ -571,78 +575,90 @@ final class BackButton: NSView {
     override func mouseDown(with event: NSEvent) { onPress?() }
 }
 
-/// The bar docked to the bottom of System Settings' window: an arrow up to
-/// the list and the app, ready to be dragged into it. It rises into place,
-/// loops a hint of the drag (a ghost of the icon and a pointer carrying it
-/// up), and once the grant is there shows a green check and falls away.
+/// The card floating under System Settings' list: the app as a tile standing
+/// out over its top edge, ready to be dragged up into the list, what it is
+/// for, and a dot per grant when both are missing. It rises into place, the
+/// tile beckons now and then, and once the grant is there it shows a green
+/// check and falls away. Its close button puts it away until the list is
+/// opened again.
 final class DragDock {
+    enum Grant: Int {
+        case accessibility, screen
+
+        var name: String {
+            self == .accessibility ? L("Accessibility", "辅助功能") : L("Screen Recording", "屏幕录制")
+        }
+        var hint: String {
+            self == .accessibility
+                ? L("Lets OpenSkydive click and type in your apps", "让 OpenSkydive 在你的应用里点击和输入")
+                : L("Lets OpenSkydive see your apps’ windows", "让 OpenSkydive 看到应用的窗口")
+        }
+    }
+
+    private static let card = NSSize(width: 320, height: 100)
+    private static let tile = NSSize(width: 240, height: 47)
+    /// How far the tile stands out over the card's top edge.
+    private static let overhang: CGFloat = 24
+    /// Clear room in the panel around the two, for their shadows; also their distance from System Settings.
+    private static let top: CGFloat = 16, margin: CGFloat = 20
+    private static let size = NSSize(width: card.width + margin * 2, height: top + overhang + card.height + margin)
+    /// System Settings' sidebar: the card is centred under the list, not under the window.
+    private static let sidebar: CGFloat = 232
+
     private var panel: NSPanel?
-    private let text = NSTextField(labelWithString: "")
-    private let arrow = NSImageView()
+    private let line = NSTextField(labelWithString: "")
+    private let hint = NSTextField(labelWithString: "")
+    private let dots = DotsView()
     private let row = DragRow()
-    private var what = ""
-    /// Where the bar goes now, so following System Settings doesn't cut its rise short.
+    private var grant: Grant?
+    /// Where the card goes now, so following System Settings doesn't cut its rise short.
     private var target: NSRect?
     /// While the check shows: what to show after it, if anything.
     private var celebrating = false
-    private var after: String?
+    private var after: (Grant, Int)?
+    /// Closed by the person: stays away until `reopen`.
+    private var closed = false
 
     enum Side { case below, right, left, inside }
-    private var placed: Side?
 
-    /// Under System Settings' window, where it hides none of the list;
-    /// beside it where there is no room below; inside the window's bottom
-    /// only when the window fills the screen.
+    /// Under System Settings' list, where it hides none of it; beside the
+    /// window where there is no room below; over the list's bottom only when
+    /// the window fills the screen.
     static func place(_ settings: NSRect) -> (Side, NSRect) {
         let area = NSScreen.screens.first { $0.frame.intersects(settings) }?.visibleFrame
             ?? NSScreen.main?.visibleFrame ?? settings
-        let height: CGFloat = 116, inset: CGFloat = 10, gap: CGFloat = 8
-        let sideWidth: CGFloat = 340, sideHeight: CGFloat = 140
-        if settings.minY - gap - height >= area.minY {
-            return (.below, NSRect(x: settings.minX + inset, y: settings.minY - gap - height,
-                                   width: settings.width - inset * 2, height: height))
+        let middle = settings.minX + (settings.width + sidebar) / 2
+        let x = max(area.minX, min(middle - size.width / 2, area.maxX - size.width))
+        if settings.minY - size.height >= area.minY {
+            return (.below, NSRect(origin: NSPoint(x: x, y: settings.minY - size.height), size: size))
         }
-        let y = min(max(area.minY, settings.minY + inset), area.maxY - sideHeight)
-        if settings.maxX + gap + sideWidth <= area.maxX {
-            return (.right, NSRect(x: settings.maxX + gap, y: y, width: sideWidth, height: sideHeight))
+        let y = min(max(area.minY, settings.minY), area.maxY - size.height)
+        if settings.maxX + size.width <= area.maxX {
+            return (.right, NSRect(origin: NSPoint(x: settings.maxX, y: y), size: size))
         }
-        if settings.minX - gap - sideWidth >= area.minX {
-            return (.left, NSRect(x: settings.minX - gap - sideWidth, y: y, width: sideWidth, height: sideHeight))
+        if settings.minX - size.width >= area.minX {
+            return (.left, NSRect(origin: NSPoint(x: settings.minX - size.width, y: y), size: size))
         }
-        return (.inside, NSRect(x: settings.minX + inset, y: settings.minY + inset,
-                                width: settings.width - inset * 2, height: height))
+        return (.inside, NSRect(origin: NSPoint(x: x, y: y), size: size))
     }
 
-    func show(for what: String) {
+    func show(for grant: Grant, of steps: Int) {
+        if closed { return }
         if celebrating {
-            after = what
+            after = (grant, steps)
             return
         }
-        if panel == nil { build() }
-        guard let panel else { return }
-        if what != self.what {
-            self.what = what
-            text.attributedStringValue = DragDock.line(
-                L("Drag OpenSkydive to the list above to allow \(what)", "把 OpenSkydive 拖到上面的列表，以允许\(what)"),
-                bold: ["OpenSkydive", what])
-        }
+        let panel = panel ?? build()
         guard let settings = DragDock.settingsFrame() else {
             hide()
             return
         }
         let (side, frame) = DragDock.place(settings)
-        if side != placed {
-            placed = side
-            let symbol = side == .right ? "arrow.left" : side == .left ? "arrow.right" : "arrow.up"
-            arrow.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 26, weight: .bold))
-            text.preferredMaxLayoutWidth = frame.width - 98
-        }
+        fill(grant, of: steps, beside: side == .left || side == .right)
         if !panel.isVisible {
             target = frame
             row.done = false
-            arrow.alphaValue = 1
-            startLoops()
+            row.startBeckoning()
             rise(panel, to: frame)
         } else if target != frame {
             target = frame
@@ -653,40 +669,52 @@ final class DragDock {
     func hide() {
         after = nil
         if celebrating { return }  // Falls away by itself.
-        stopLoops()
+        row.stopBeckoning()
         target = nil
         panel?.orderOut(nil)
     }
 
-    /// The grant came: a green check, then the bar falls away. A `show` meanwhile waits for it.
+    /// The list was opened again: the card may come back.
+    func reopen() { closed = false }
+
+    /// The grant came: a green check, then the card falls away. A `show` meanwhile waits for it.
     func granted() {
-        guard let panel, panel.isVisible, !celebrating else { return }
+        guard let panel, panel.isVisible, !celebrating, let grant else { return }
         celebrating = true
-        stopLoops()
-        arrow.alphaValue = 0.3
-        text.attributedStringValue = DragDock.line(
-            L("OpenSkydive can now use \(what)", "OpenSkydive 已获得\(what)权限"), bold: ["OpenSkydive", what])
+        row.stopBeckoning()
+        line.stringValue = L("OpenSkydive can now use \(grant.name)", "OpenSkydive 已获得\(grant.name)权限")
         row.done = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in
             guard let self else { return }
             self.fall(panel) {
                 self.celebrating = false
-                self.what = ""
                 self.target = nil
-                if let next = self.after {
+                if let (next, steps) = self.after {
                     self.after = nil
-                    self.show(for: next)
+                    self.show(for: next, of: steps)
                 }
             }
         }
     }
 
-    func preview(for what: String, width: CGFloat) -> NSView? {
-        show(for: what)
-        guard let view = panel?.contentView else { return nil }
-        hide()
-        panel?.setFrame(NSRect(x: 0, y: 0, width: width, height: 116), display: false)
-        return view
+    /// The card as it looks for `grant`, without showing it.
+    func preview(for grant: Grant, of steps: Int) -> NSView {
+        let panel = panel ?? build()
+        fill(grant, of: steps, beside: false)
+        return panel.contentView!
+    }
+
+    private func fill(_ grant: Grant, of steps: Int, beside: Bool) {
+        self.grant = grant
+        line.stringValue = beside
+            ? L("Drag this into the list", "把它拖进列表") : L("Drag this into the list above", "把它拖进上面的列表")
+        hint.stringValue = grant.hint
+        dots.count = steps
+        dots.current = grant.rawValue
+        // Without the dots the two lines sit in the middle of what the tile leaves.
+        let drop: CGFloat = steps > 1 ? 0 : 6
+        line.frame = NSRect(x: 16, y: 47 - drop, width: DragDock.card.width - 32, height: 18)
+        hint.frame = NSRect(x: 16, y: 29 - drop, width: DragDock.card.width - 32, height: 16)
     }
 
     // MARK: Motion
@@ -698,7 +726,7 @@ final class DragDock {
             panel.orderFrontRegardless()
             return
         }
-        panel.setFrame(frame.offsetBy(dx: 0, dy: -18), display: false)
+        panel.setFrame(frame.offsetBy(dx: 0, dy: -12), display: false)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
         NSAnimationContext.runAnimationGroup { context in
@@ -719,90 +747,58 @@ final class DragDock {
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = 0.3
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
-            panel.animator().setFrame(panel.frame.offsetBy(dx: 0, dy: -14), display: true)
+            panel.animator().setFrame(panel.frame.offsetBy(dx: 0, dy: -12), display: true)
             panel.animator().alphaValue = 0
         }, completionHandler: finish)
     }
 
-    private func startLoops() {
-        guard !Motion.calm else { return }
-        let nudge = CABasicAnimation(keyPath: "transform.translation.y")
-        nudge.fromValue = 0
-        nudge.toValue = 4
-        nudge.duration = 0.7
-        nudge.autoreverses = true
-        nudge.repeatCount = .infinity
-        nudge.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        arrow.layer?.add(nudge, forKey: "nudge")
-        row.startHint()
-    }
-
-    private func stopLoops() {
-        arrow.layer?.removeAnimation(forKey: "nudge")
-        row.stopHint()
-    }
-
     // MARK: Building
 
-    private static func line(_ s: String, bold: [String]) -> NSAttributedString {
-        let attributed = NSMutableAttributedString(
-            string: s, attributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.secondaryLabelColor])
-        for word in bold {
-            let r = (s as NSString).range(of: word, options: .backwards)
-            if r.location != NSNotFound {
-                attributed.addAttributes(
-                    [.font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor.labelColor], range: r)
-            }
-        }
-        return attributed
-    }
-
-    private func build() {
+    private func build() -> NSPanel {
+        let size = DragDock.size, card = DragDock.card, tile = DragDock.tile
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 600, height: 116), styleMask: [.borderless, .nonactivatingPanel],
+            contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        // The card and the tile have their own: the window's would not follow the tile as it moves.
+        panel.hasShadow = false
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
-        let bg = NSVisualEffectView()
-        bg.material = .popover
-        bg.state = .active
-        bg.wantsLayer = true
-        bg.layer?.cornerRadius = 18
-        bg.layer?.masksToBounds = true
-        panel.contentView = bg
+        let root = NSView(frame: NSRect(origin: .zero, size: size))
+        root.wantsLayer = true
+        panel.contentView = root
 
-        arrow.image = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)?
-            .withSymbolConfiguration(.init(pointSize: 26, weight: .bold))
-        arrow.contentTintColor = .systemBlue
-        arrow.wantsLayer = true
-        arrow.translatesAutoresizingMaskIntoConstraints = false
-        bg.addSubview(arrow)
-        text.translatesAutoresizingMaskIntoConstraints = false
-        // Beside the window the bar is narrow: the line takes two rows.
-        text.maximumNumberOfLines = 2
-        text.lineBreakMode = .byWordWrapping
-        text.cell?.wraps = true
-        bg.addSubview(text)
-        row.translatesAutoresizingMaskIntoConstraints = false
-        bg.addSubview(row)
-        NSLayoutConstraint.activate([
-            arrow.leadingAnchor.constraint(equalTo: bg.leadingAnchor, constant: 26),
-            arrow.topAnchor.constraint(equalTo: bg.topAnchor, constant: 12),
-            arrow.widthAnchor.constraint(equalToConstant: 30),
-            text.leadingAnchor.constraint(equalTo: arrow.trailingAnchor, constant: 10),
-            text.centerYAnchor.constraint(equalTo: arrow.centerYAnchor),
-            text.trailingAnchor.constraint(lessThanOrEqualTo: bg.trailingAnchor, constant: -16),
-            row.leadingAnchor.constraint(equalTo: bg.leadingAnchor, constant: 16),
-            row.trailingAnchor.constraint(equalTo: bg.trailingAnchor, constant: -16),
-            row.bottomAnchor.constraint(equalTo: bg.bottomAnchor, constant: -14),
-            row.heightAnchor.constraint(equalToConstant: 48),
-        ])
+        let holder = CardView(frame: NSRect(x: DragDock.margin, y: DragDock.margin, width: card.width, height: card.height))
+        root.addSubview(holder)
+
+        line.font = .systemFont(ofSize: 13.5, weight: .semibold)
+        line.textColor = .labelColor
+        hint.font = .systemFont(ofSize: 12)
+        hint.textColor = .secondaryLabelColor
+        for text in [line, hint] {
+            text.alignment = .center
+            text.lineBreakMode = .byTruncatingTail
+            holder.addSubview(text)
+        }
+        dots.frame = NSRect(x: 0, y: 9, width: card.width, height: 6)
+        holder.addSubview(dots)
+        let close = CardCloseButton(frame: NSRect(x: card.width - 29, y: card.height - 29, width: 20, height: 20))
+        close.onPress = { [weak self] in
+            guard let self else { return }
+            self.closed = true
+            self.hide()
+        }
+        holder.addSubview(close)
+
+        row.frame = NSRect(
+            x: (size.width - tile.width) / 2, y: DragDock.margin + card.height + DragDock.overhang - tile.height,
+            width: tile.width, height: tile.height)
+        root.addSubview(row)
         self.panel = panel
+        return panel
     }
 
     /// System Settings' front window, in Cocoa coordinates.
@@ -825,18 +821,129 @@ final class DragDock {
     }
 }
 
-/// The app as a row (icon and name), dragged as the app bundle — what the
-/// privacy lists in System Settings accept. On the right it says "Drag",
-/// or, once the grant is there, a green check.
+/// The card itself: the system's popover material, rounded, with a hairline
+/// and a shadow of its own.
+private final class CardView: NSView {
+    private static let radius: CGFloat = 22
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.22
+        layer?.shadowRadius = 7
+        layer?.shadowOffset = CGSize(width: 0, height: -4)
+        layer?.shadowPath = CGPath(
+            roundedRect: bounds, cornerWidth: CardView.radius, cornerHeight: CardView.radius, transform: nil)
+
+        let glass = NSVisualEffectView(frame: bounds)
+        glass.material = .popover
+        glass.state = .active
+        let radius = CardView.radius
+        let mask = NSImage(size: NSSize(width: radius * 2 + 1, height: radius * 2 + 1), flipped: false) { rect in
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        mask.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        mask.resizingMode = .stretch
+        glass.maskImage = mask
+        addSubview(glass)
+        addSubview(Hairline(frame: bounds, radius: radius))
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+/// A thin edge around a rounded shape, in the colour of the system's separators.
+private final class Hairline: NSView {
+    private let radius: CGFloat
+
+    init(frame: NSRect, radius: CGFloat) {
+        self.radius = radius
+        super.init(frame: frame)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: radius, yRadius: radius)
+        edge.lineWidth = 0.5
+        NSColor.separatorColor.setStroke()
+        edge.stroke()
+    }
+}
+
+/// A dot per grant, the current one full; nothing for one alone.
+private final class DotsView: NSView {
+    var count = 1 { didSet { if count != oldValue { needsDisplay = true } } }
+    var current = 0 { didSet { if current != oldValue { needsDisplay = true } } }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard count > 1 else { return }
+        let size: CGFloat = 6, gap: CGFloat = 6
+        var x = bounds.midX - (CGFloat(count) * (size + gap) - gap) / 2
+        for i in 0..<count {
+            (i == current ? NSColor.secondaryLabelColor : .quaternaryLabelColor).setFill()
+            NSBezierPath(ovalIn: NSRect(x: x, y: bounds.midY - size / 2, width: size, height: size)).fill()
+            x += size + gap
+        }
+    }
+}
+
+/// The round close button in the card's corner.
+private final class CardCloseButton: NSView {
+    var onPress: (() -> Void)?
+    private var hovering = false { didSet { needsDisplay = true } }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(L("Close", "关闭"))
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.labelColor.withAlphaComponent(hovering ? 0.2 : 0.11).setFill()
+        NSBezierPath(ovalIn: bounds).fill()
+        let cross = NSBezierPath()
+        let box = bounds.insetBy(dx: 7, dy: 7)
+        cross.move(to: NSPoint(x: box.minX, y: box.minY))
+        cross.line(to: NSPoint(x: box.maxX, y: box.maxY))
+        cross.move(to: NSPoint(x: box.minX, y: box.maxY))
+        cross.line(to: NSPoint(x: box.maxX, y: box.minY))
+        cross.lineWidth = 1.5
+        cross.lineCapStyle = .round
+        NSColor.secondaryLabelColor.setStroke()
+        cross.stroke()
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseEntered(with event: NSEvent) { hovering = true }
+    override func mouseExited(with event: NSEvent) { hovering = false }
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {
+        if bounds.contains(convert(event.locationInWindow, from: nil)) { onPress?() }
+    }
+    override func accessibilityPerformPress() -> Bool {
+        onPress?()
+        return true
+    }
+}
+
+/// The app as a tile (icon and name), dragged as the app bundle — what the
+/// privacy lists in System Settings accept. On the right it has a grip, or,
+/// once the grant is there, a green check.
 final class DragRow: NSView, NSDraggingSource {
     private let icon: NSImage = {
         let icon = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
         icon.size = NSSize(width: 64, height: 64)
         return icon
     }()
-    private let ghost = CALayer()
-    private let hand = CALayer()
-    private let check = NSStackView()
+    private let check = NSImageView()
     private var hovering = false
 
     var done = false {
@@ -851,116 +958,69 @@ final class DragRow: NSView, NSDraggingSource {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        for layer in [ghost, hand] {
-            layer.opacity = 0
-            layer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
-            self.layer?.addSublayer(layer)
-        }
-        ghost.contents = icon
-        ghost.bounds = NSRect(x: 0, y: 0, width: 30, height: 30)
-        hand.contents = DragRow.pointer
-        hand.bounds = NSRect(x: 0, y: 0, width: 18, height: 18)
-
-        let mark = NSImageView(
-            image: NSImage(systemSymbolName: "checkmark", accessibilityDescription: nil)?
-                .withSymbolConfiguration(.init(pointSize: 13, weight: .bold)) ?? NSImage())
-        mark.contentTintColor = .systemGreen
-        let label = NSTextField(labelWithString: L("Allowed", "已允许"))
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-        label.textColor = .systemGreen
-        check.addArrangedSubview(mark)
-        check.addArrangedSubview(label)
-        check.spacing = 6
+        layer?.shadowColor = NSColor.black.cgColor
+        layer?.shadowOpacity = 0.18
+        layer?.shadowRadius = 4
+        layer?.shadowOffset = CGSize(width: 0, height: -2)
+        check.image = NSImage(systemSymbolName: "checkmark", accessibilityDescription: L("Allowed", "已允许"))?
+            .withSymbolConfiguration(.init(pointSize: 14, weight: .bold))
+        check.contentTintColor = .systemGreen
         check.wantsLayer = true
         check.isHidden = true
-        check.translatesAutoresizingMaskIntoConstraints = false
         addSubview(check)
-        NSLayoutConstraint.activate([
-            check.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
-            check.centerYAnchor.constraint(equalTo: centerYAnchor),
-        ])
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    /// A pointer as macOS draws it: white with a black edge.
-    private static let pointer = NSImage(size: NSSize(width: 18, height: 18), flipped: true) { _ in
-        let path = NSBezierPath()
-        path.move(to: NSPoint(x: 3.75, y: 2.25))
-        path.line(to: NSPoint(x: 14.25, y: 8.25))
-        path.line(to: NSPoint(x: 9.75, y: 9.45))
-        path.line(to: NSPoint(x: 7.5, y: 14.25))
-        path.close()
-        path.lineJoinStyle = .round
-        path.lineWidth = 1.1
-        NSColor.white.setFill()
-        path.fill()
-        NSColor.black.setStroke()
-        path.stroke()
-        return true
+    override func layout() {
+        super.layout()
+        check.frame = NSRect(x: bounds.maxX - 32, y: bounds.midY - 10, width: 20, height: 20)
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.controlBackgroundColor.setFill()
-        NSBezierPath(roundedRect: bounds, xRadius: 10, yRadius: 10).fill()
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        (dark ? NSColor(white: 0.29, alpha: 1) : .white).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 14, yRadius: 14).fill()
+        let edge = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: 14, yRadius: 14)
+        edge.lineWidth = 0.5
         NSColor.separatorColor.setStroke()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 10, yRadius: 10).stroke()
+        edge.stroke()
         icon.draw(in: NSRect(x: 12, y: (bounds.height - 30) / 2, width: 30, height: 30))
-        ("OpenSkydive" as NSString).draw(
-            at: NSPoint(x: 52, y: (bounds.height - 18) / 2),
-            withAttributes: [.font: NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor.labelColor])
+        let name = "OpenSkydive" as NSString
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 13.5, weight: .semibold), .foregroundColor: NSColor.labelColor,
+        ]
+        let size = name.size(withAttributes: attributes)
+        name.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2), withAttributes: attributes)
         guard !done else { return }
-        // "Drag" and a grip of six dots.
-        let grip = NSColor.tertiaryLabelColor
-        grip.setFill()
+        // A grip of six dots.
+        NSColor.tertiaryLabelColor.setFill()
         for col in 0..<2 {
             for r in 0..<3 {
-                let x = bounds.maxX - 14 - 8 + CGFloat(col) * 4, y = bounds.midY - 4 + CGFloat(r) * 4
-                NSBezierPath(ovalIn: NSRect(x: x - 1.1, y: y - 1.1, width: 2.2, height: 2.2)).fill()
+                let x = bounds.maxX - 20 + CGFloat(col) * 6, y = bounds.midY - 6 + CGFloat(r) * 6
+                NSBezierPath(ovalIn: NSRect(x: x - 1.5, y: y - 1.5, width: 3, height: 3)).fill()
             }
         }
-        let word = L("Drag", "拖动") as NSString
-        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: grip]
-        let size = word.size(withAttributes: attributes)
-        word.draw(at: NSPoint(x: bounds.maxX - 30 - size.width, y: bounds.midY - size.height / 2), withAttributes: attributes)
     }
 
-    // MARK: The hint
+    // MARK: Motion
 
-    /// Loops the drag: the icon's ghost and a pointer lift it up and to the right, toward the list.
-    func startHint() {
-        stopHint()
-        let start = NSPoint(x: 27, y: 24)  // The icon's middle; the row is 48 high.
-        ghost.position = start
-        hand.position = NSPoint(x: start.x + 18, y: start.y - 16)
-        let times: [NSNumber] = [0, 0.12, 0.7, 0.85, 1]
-        let path: [CGSize] = [.zero, CGSize(width: 0, height: 4), CGSize(width: 120, height: 70),
-                              CGSize(width: 130, height: 76), CGSize(width: 130, height: 76)]
-        for (layer, isGhost) in [(ghost, true), (hand, false)] {
-            let move = CAKeyframeAnimation(keyPath: "transform")
-            move.values = zip(path, [1, 1.12, 1.12, 0.8, 0.8] as [CGFloat]).map { offset, scale in
-                var t = CATransform3DMakeTranslation(offset.width, offset.height, 0)
-                if isGhost { t = CATransform3DScale(t, scale, scale, 1) }
-                return NSValue(caTransform3D: t)
-            }
-            let fade = CAKeyframeAnimation(keyPath: "opacity")
-            fade.values = isGhost ? [0, 0.95, 0.9, 0, 0] : [0, 1, 1, 0, 0]
-            for a in [move, fade] { a.keyTimes = times }
-            let group = CAAnimationGroup()
-            group.animations = [move, fade]
-            group.duration = 2.8
-            group.repeatCount = .infinity
-            group.timingFunction = CAMediaTimingFunction(controlPoints: 0.4, 0, 0.2, 1)
-            group.beginTime = CACurrentMediaTime() + 0.8
-            group.fillMode = .backwards
-            layer.add(group, forKey: "hint")
-        }
+    /// Now and then the tile hops toward the list, twice.
+    func startBeckoning() {
+        guard !Motion.calm, !hovering, !done else { return }
+        let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
+        hop.values = [0, 6, 0, 3, 0, 0]
+        hop.keyTimes = [0, 0.12, 0.22, 0.29, 0.36, 1]
+        hop.timingFunctions = (0..<5).map { _ in CAMediaTimingFunction(name: .easeInEaseOut) }
+        hop.duration = 3.2
+        hop.repeatCount = .infinity
+        hop.beginTime = CACurrentMediaTime() + 1
+        layer?.add(hop, forKey: "beckon")
     }
 
-    func stopHint() {
-        ghost.removeAnimation(forKey: "hint")
-        hand.removeAnimation(forKey: "hint")
-    }
+    func stopBeckoning() { layer?.removeAnimation(forKey: "beckon") }
 
     private func pop(_ view: NSView) {
         guard !Motion.calm, let layer = view.layer else { return }
@@ -982,39 +1042,17 @@ final class DragRow: NSView, NSDraggingSource {
         layer.add(group, forKey: "pop")
     }
 
-    // MARK: Hover: lifts a little.
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
+    // Hovered, it holds still to be taken, its shadow deeper.
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+        stopBeckoning()
+        layer?.shadowOpacity = 0.32
     }
 
-    override func mouseEntered(with event: NSEvent) { lift(true) }
-    override func mouseExited(with event: NSEvent) { lift(false) }
-
-    private func lift(_ up: Bool) {
-        guard up != hovering, let layer else { return }
-        hovering = up
-        guard !Motion.calm else { return }
-        let to = up ? CATransform3DMakeTranslation(0, 1, 0) : CATransform3DIdentity
-        let move = CABasicAnimation(keyPath: "transform")
-        move.fromValue = layer.presentation()?.transform ?? layer.transform
-        move.toValue = to
-        let shadow = CABasicAnimation(keyPath: "shadowOpacity")
-        shadow.fromValue = layer.presentation()?.shadowOpacity ?? layer.shadowOpacity
-        shadow.toValue = up ? 0.18 : 0
-        for a in [move, shadow] {
-            a.duration = 0.2
-            a.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        }
-        layer.shadowColor = NSColor.black.cgColor
-        layer.shadowRadius = 9
-        layer.shadowOffset = CGSize(width: 0, height: -6)
-        layer.transform = to
-        layer.shadowOpacity = up ? 0.18 : 0
-        layer.add(move, forKey: "lift")
-        layer.add(shadow, forKey: "shadow")
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+        layer?.shadowOpacity = 0.18
+        startBeckoning()
     }
 
     // The panel stays inactive while System Settings is in front: take the
